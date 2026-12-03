@@ -30,7 +30,7 @@ function databaseConfig(): array
     $configuredPath = getenv('DB_SQLITE_PATH');
     $databasePath = $configuredPath !== false && $configuredPath !== ''
         ? (string) $configuredPath
-        : dirname(__DIR__) . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'game.sqlite';
+        : __DIR__ . '/../data/game.sqlite';
 
     return [
         'driver' => 'sqlite',
@@ -108,6 +108,28 @@ function createDatabase(): PDO
                 FOREIGN KEY(player_id) REFERENCES players(id) ON DELETE CASCADE
             )'
         );
+        $pdo->exec(
+            'CREATE TABLE IF NOT EXISTS zen_garden (
+                player_id INTEGER NOT NULL,
+                slot_id INTEGER NOT NULL CHECK (slot_id BETWEEN 1 AND 6),
+                plant_key TEXT,
+                water INTEGER NOT NULL DEFAULT 0 CHECK (water >= 0),
+                fertilizer INTEGER NOT NULL DEFAULT 0 CHECK (fertilizer >= 0),
+                happiness INTEGER NOT NULL DEFAULT 0 CHECK (happiness BETWEEN 0 AND 100),
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (player_id, slot_id),
+                FOREIGN KEY(player_id) REFERENCES players(id) ON DELETE CASCADE
+            )'
+        );
+        $pdo->exec(
+            'CREATE TABLE IF NOT EXISTS tree_of_wisdom (
+                player_id INTEGER PRIMARY KEY,
+                height INTEGER NOT NULL DEFAULT 0 CHECK (height >= 0),
+                upgrades TEXT NOT NULL DEFAULT "[]",
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY(player_id) REFERENCES players(id) ON DELETE CASCADE
+            )'
+        );
     } else {
         $pdo->exec(
             'CREATE TABLE IF NOT EXISTS players (
@@ -150,6 +172,29 @@ function createDatabase(): PDO
                 PRIMARY KEY(id),
                 UNIQUE KEY uq_inventory_player_item(player_id, item_key),
                 CONSTRAINT fk_inventory_player FOREIGN KEY(player_id) REFERENCES players(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
+        );
+        $pdo->exec(
+            'CREATE TABLE IF NOT EXISTS zen_garden (
+                player_id BIGINT UNSIGNED NOT NULL,
+                slot_id TINYINT UNSIGNED NOT NULL,
+                plant_key VARCHAR(40) NULL,
+                water INT UNSIGNED NOT NULL DEFAULT 0,
+                fertilizer INT UNSIGNED NOT NULL DEFAULT 0,
+                happiness TINYINT UNSIGNED NOT NULL DEFAULT 0,
+                updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY(player_id, slot_id),
+                CONSTRAINT fk_garden_player FOREIGN KEY(player_id) REFERENCES players(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
+        );
+        $pdo->exec(
+            'CREATE TABLE IF NOT EXISTS tree_of_wisdom (
+                player_id BIGINT UNSIGNED NOT NULL,
+                height INT UNSIGNED NOT NULL DEFAULT 0,
+                upgrades VARCHAR(1000) NOT NULL DEFAULT "[]",
+                updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY(player_id),
+                CONSTRAINT fk_tree_player FOREIGN KEY(player_id) REFERENCES players(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
         );
     }

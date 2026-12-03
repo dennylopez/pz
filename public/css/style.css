@@ -1,0 +1,229 @@
+:root {
+    color-scheme: light;
+    font-family: "Trebuchet MS", system-ui, sans-serif;
+    color: #23351f;
+    background: #e9f0d7;
+    font-synthesis: none;
+}
+
+* { box-sizing: border-box; }
+
+body {
+    min-width: 320px;
+    min-height: 100vh;
+    margin: 0;
+    padding: 1.25rem;
+    background:
+        radial-gradient(ellipse at 12% 8%, rgb(255 255 255 / 70%), transparent 30rem),
+        linear-gradient(145deg, #f3f5e6, #d7e7c7);
+}
+
+button { font: inherit; }
+
+.game-shell {
+    width: min(100%, 1030px);
+    margin: 0 auto;
+    overflow: hidden;
+    border: 1px solid #9db18d;
+    border-radius: 1.2rem;
+    background: #fafbf3;
+    box-shadow: 0 1.4rem 3.2rem rgb(35 62 37 / 19%);
+}
+
+.top-bar {
+    display: flex;
+    min-height: 4.5rem;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.7rem 1.4rem;
+    background: linear-gradient(110deg, #244d2e, #397446);
+    color: #fff;
+}
+
+.brand {
+    color: inherit;
+    font-size: clamp(1.05rem, 3vw, 1.45rem);
+    font-weight: 800;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.resources { display: flex; align-items: center; gap: 1rem; }
+.player-name { color: #e6f3dd; font-size: 0.92rem; }
+.resource { display: flex; align-items: center; gap: 0.3rem; }
+.resource:first-of-type { color: #ffe278; }
+.resource:last-of-type { color: #ffdda0; }
+.resource strong { color: #fff; }
+
+.menu-button,
+.game-tools button,
+.seed-card,
+.dialog-action {
+    border: 1px solid #91a77e;
+    border-radius: 0.65rem;
+    padding: 0.55rem 0.8rem;
+    background: #fffef5;
+    color: #2f472d;
+    cursor: pointer;
+    transition: transform 120ms ease, box-shadow 120ms ease, background 120ms ease;
+}
+
+.menu-button {
+    border-color: rgb(255 255 255 / 55%);
+    background: transparent;
+    color: #fff;
+}
+
+button:hover { transform: translateY(-1px); box-shadow: 0 3px 8px rgb(23 48 26 / 14%); }
+button:focus-visible { outline: 3px solid #f4ca49; outline-offset: 2px; }
+
+.game-area { padding: 1rem clamp(0.7rem, 3vw, 1.6rem) 1.25rem; }
+
+.level-strip {
+    display: flex;
+    min-height: 3rem;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin: 0 auto 0.65rem;
+}
+
+.level-strip > div:first-child { display: grid; gap: 0.1rem; }
+#level-label { color: #2b562f; font-size: 1.08rem; }
+#world-label, .score-box { color: #66745b; font-size: 0.86rem; }
+.score-box strong { color: #324c2d; }
+.game-status { flex: 1; margin: 0; color: #53654a; text-align: center; }
+.next-level-button {
+    border: 0;
+    border-radius: 0.5rem;
+    padding: 0.45rem 0.65rem;
+    background: #d7ae35;
+    color: #fff;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.seed-bank {
+    display: flex;
+    gap: 0.45rem;
+    min-height: 5.3rem;
+    align-items: stretch;
+    overflow-x: auto;
+    padding: 0.35rem 0 0.55rem;
+}
+
+.seed-card {
+    display: grid;
+    min-width: 6rem;
+    grid-template-columns: 1fr auto;
+    align-content: center;
+    gap: 0.05rem 0.35rem;
+    padding: 0.35rem 0.55rem;
+    text-align: left;
+}
+
+.seed-card .plant-icon { grid-row: span 2; align-self: center; font-size: 1.75rem; }
+.seed-card .plant-name { font-size: 0.75rem; font-weight: 700; }
+.seed-card .plant-cost { color: #8d6a00; font-size: 0.72rem; }
+.seed-card.selected { border-color: #dfab18; background: #fff3bd; box-shadow: inset 0 0 0 2px #f4d367; }
+.seed-card:disabled { filter: grayscale(0.75); opacity: 0.55; cursor: not-allowed; }
+.seed-card.cooling { background: linear-gradient(to top, #7d8f6c 0%, #fffef5 0%); }
+
+.canvas-frame {
+    position: relative;
+    width: min(100%, 800px);
+    margin: 0 auto;
+    overflow: hidden;
+    border: 4px solid #526f39;
+    border-radius: 0.55rem;
+    background: #85b954;
+    box-shadow: 0 0.5rem 1.1rem rgb(28 54 29 / 18%);
+}
+
+#game-canvas { display: block; width: 100%; height: auto; aspect-ratio: 8 / 5; touch-action: manipulation; }
+
+.game-tools {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.55rem;
+    padding-top: 0.85rem;
+}
+
+.game-tools button { padding: 0.48rem 0.75rem; font-size: 0.88rem; }
+
+dialog {
+    width: min(92vw, 560px);
+    max-height: min(85vh, 680px);
+    padding: 1.2rem;
+    overflow: auto;
+    border: 1px solid #9eaf8c;
+    border-radius: 1rem;
+    background: #f9fbf2;
+    color: #273923;
+    box-shadow: 0 1rem 3rem rgb(0 0 0 / 28%);
+}
+
+dialog::backdrop { background: rgb(24 43 23 / 58%); backdrop-filter: blur(2px); }
+.dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.dialog-heading h2 { margin: 0 0 0.8rem; color: #315d34; }
+#dialog-close { border: 0; background: transparent; color: #365237; font-size: 1.8rem; cursor: pointer; }
+.dialog-copy { margin: 0.2rem 0 1rem; color: #66745b; }
+.garden-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.65rem; }
+.garden-pot, .shop-item, .tree-card {
+    border: 1px solid #c5d0b8;
+    border-radius: 0.75rem;
+    padding: 0.7rem;
+    background: #fffef8;
+}
+.garden-pot { display: grid; gap: 0.35rem; text-align: center; }
+.garden-pot .sprout { font-size: 1.7rem; }
+.garden-pot small { color: #66745b; }
+.garden-pot button, .shop-item button, .tree-card button {
+    border: 0;
+    border-radius: 0.45rem;
+    padding: 0.4rem;
+    background: #42764a;
+    color: white;
+    cursor: pointer;
+}
+.shop-list { display: grid; gap: 0.6rem; }
+.shop-item { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; }
+.shop-item strong { display: block; }
+.shop-item small { color: #7d6a2a; }
+.tree-card { display: grid; gap: 0.5rem; text-align: center; }
+.tree-height { color: #408346; font-size: 3rem; }
+.toast {
+    position: fixed;
+    z-index: 5;
+    right: 1rem;
+    bottom: 1rem;
+    max-width: min(90vw, 380px);
+    transform: translateY(1rem);
+    border-radius: 0.7rem;
+    padding: 0.75rem 1rem;
+    background: #263f2b;
+    color: white;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 160ms ease, transform 160ms ease;
+}
+.toast.visible { transform: translateY(0); opacity: 1; }
+
+@media (max-width: 600px) {
+    body { padding: 0.35rem; }
+    .game-shell { border-radius: 0.75rem; }
+    .top-bar { flex-wrap: wrap; padding: 0.7rem; }
+    .brand { flex: 1 1 100%; }
+    .resources { flex: 1; justify-content: space-between; gap: 0.5rem; }
+    .player-name { display: none; }
+    .game-area { padding: 0.75rem 0.45rem; }
+    .level-strip { flex-wrap: wrap; gap: 0.25rem 0.7rem; }
+    .game-status { order: 3; flex-basis: 100%; font-size: 0.85rem; }
+    .garden-grid { grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
+}

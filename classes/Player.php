@@ -27,19 +27,33 @@ final class Player
         $sessionKey = (string) $_SESSION['player_session_key'];
         $statement = $this->pdo->prepare('SELECT id FROM players WHERE session_key = :session_key');
         $statement->execute(['session_key' => $sessionKey]);
-
-        if ($statement->fetchColumn() !== false) {
-            return;
+        $playerId = $statement->fetchColumn();
+        if ($playerId === false) {
+            $insert = $this->pdo->prepare(
+                'INSERT INTO players (session_key, name, suns, coins, wisdom_points)
+                 VALUES (:session_key, :name, 50, 0, 0)'
+            );
+            $insert->execute([
+                'session_key' => $sessionKey,
+                'name' => 'Jugador',
+            ]);
+            $playerId = (int) $this->pdo->lastInsertId();
+        } else {
+            $playerId = (int) $playerId;
         }
 
-        $insert = $this->pdo->prepare(
-            'INSERT INTO players (session_key, name, suns, coins, wisdom_points)
-             VALUES (:session_key, :name, 50, 0, 0)'
+        $ignore = $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? 'INSERT IGNORE' : 'INSERT OR IGNORE';
+        $garden = $this->pdo->prepare(
+            $ignore . ' INTO zen_garden (player_id, slot_id)
+             VALUES (:player_id, :slot_id)'
         );
-        $insert->execute([
-            'session_key' => $sessionKey,
-            'name' => 'Jugador',
-        ]);
+        for ($slotId = 1; $slotId <= 6; $slotId++) {
+            $garden->execute(['player_id' => $playerId, 'slot_id' => $slotId]);
+        }
+        $tree = $this->pdo->prepare(
+            $ignore . ' INTO tree_of_wisdom (player_id) VALUES (:player_id)'
+        );
+        $tree->execute(['player_id' => $playerId]);
     }
 
     public function getId(): int
@@ -51,6 +65,11 @@ final class Player
             throw new RuntimeException('No se pudo obtener el jugador actual.');
         }
         return (int) $id;
+    }
+
+    public function getConnection(): PDO
+    {
+        return $this->pdo;
     }
 
     public function getState(): array
