@@ -4,13 +4,12 @@ declare(strict_types=1);
 
 final class TreeOfWisdom
 {
-    private const UPGRADE_HEIGHTS = [1, 3, 5, 8, 12];
+    private const UPGRADE_HEIGHTS = [10, 25, 50, 100];
     private const UPGRADE_NAMES = [
-        'pea_damage' => 'Guisantes +10% de daño',
-        'wallnut_health' => 'Nueces +20% de resistencia',
-        'sun_bonus' => 'Soles extra del Jardín Zen',
-        'slow_bonus' => 'Ralentización mejorada',
         'starting_sun' => 'Comienzas con 25 soles extra',
+        'seed_cooldown' => 'Recarga de semillas 15% más rápida',
+        'pea_damage' => 'Guisantes +20% de daño',
+        'gold_mowers' => 'Podadoras doradas de repuesto',
     ];
 
     private PDO $database;
@@ -71,7 +70,7 @@ final class TreeOfWisdom
 
             $tree = $this->database->prepare(
                 'UPDATE tree_of_wisdom SET height = height + 1, updated_at = CURRENT_TIMESTAMP
-                 WHERE player_id = :id AND height < 12'
+                 WHERE player_id = :id AND height < 100'
             );
             $tree->execute(['id' => $playerId]);
             if ($tree->rowCount() !== 1) {

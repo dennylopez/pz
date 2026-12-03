@@ -170,7 +170,14 @@ dialog::backdrop { background: rgb(24 43 23 / 58%); backdrop-filter: blur(2px); 
 .dialog-heading h2 { margin: 0 0 0.8rem; color: #315d34; }
 #dialog-close { border: 0; background: transparent; color: #365237; font-size: 1.8rem; cursor: pointer; }
 .dialog-copy { margin: 0.2rem 0 1rem; color: #66745b; }
-.garden-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.65rem; }
+.garden-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.65rem;
+    border-radius: 0.85rem;
+    padding: 0.7rem;
+    background: linear-gradient(rgb(255 255 255 / 28%), rgb(255 255 255 / 28%)), url("../assets/zen_garden_background.jpg") center / cover;
+}
 .garden-pot, .shop-item, .tree-card {
     border: 1px solid #c5d0b8;
     border-radius: 0.75rem;
@@ -193,7 +200,7 @@ dialog::backdrop { background: rgb(24 43 23 / 58%); backdrop-filter: blur(2px); 
 .shop-item strong { display: block; }
 .shop-item small { color: #7d6a2a; }
 .tree-card { display: grid; gap: 0.5rem; text-align: center; }
-.tree-height { color: #408346; font-size: 3rem; }
+.tree-height { width: 96px; height: 96px; margin: 0 auto; object-fit: contain; }
 .toast {
     position: fixed;
     z-index: 5;

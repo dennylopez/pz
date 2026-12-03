@@ -32,7 +32,7 @@ final class LevelManager
             'highest_completed' => $highestCompleted,
             'campaign_complete' => $highestCompleted >= 400,
             'record' => $this->getRecord($levels),
-            'unlocked_worlds' => array_slice(self::WORLDS, 0, min(5, (int) ceil(max(1, $highestCompleted + 1) / 20))),
+            'unlocked_worlds' => $this->getUnlockedWorlds($highestCompleted),
             'completed_levels' => $levels,
             'total_levels' => 400,
         ];
@@ -47,18 +47,20 @@ final class LevelManager
         $difficulty = $level <= 100 ? 'Fácil'
             : ($level <= 200 ? 'Medio' : ($level <= 300 ? 'Difícil' : 'Profesional'));
         $rangeLevel = (($level - 1) % 100) + 1;
-        $worldIndex = (int) floor((($level - 1) % 100) / 20);
+        $worldIndex = $this->worldIndexForLevel($level);
+        $league = (int) floor(($level - 1) / 100) + 1;
         $hpMultiplier = $level <= 100 ? 1.0
             : ($level <= 200 ? 1.35 : ($level <= 300 ? 1.7 : 2.2));
         $speedMultiplier = $level <= 100 ? 1.0
             : ($level <= 200 ? 1.15 : ($level <= 300 ? 1.3 : 1.5));
         $sunDropSeconds = $level <= 200 ? 8 : ($level <= 300 ? 10 : 12);
-        $waveCount = min(10, 3 + (int) floor(($rangeLevel - 1) / 14) + (int) floor(($level - 1) / 100));
+        $waveCount = min($league === 4 ? 14 : 10, 3 + (int) floor(($rangeLevel - 1) / 14) + (int) floor(($level - 1) / 100));
         $waves = [];
         for ($wave = 1; $wave <= $waveCount; $wave++) {
             $waves[] = [
                 'at' => 4 + ($wave - 1) * max(5, 14 - (int) floor($level / 60)),
-                'count' => min(12, 2 + (int) floor($level / 45) + (int) floor(($wave - 1) / 2)),
+                'count' => min($league === 4 ? 18 : 12, 2 + (int) floor($level / 45) + (int) floor(($wave - 1) / 2) + ($league === 4 ? 4 : 0)),
+                'spawn_interval' => max(0.45, 1.35 - ($league - 1) * 0.18),
                 'armor_chance' => min(0.75, 0.05 + $level / 650 + $wave * 0.025),
                 'special_chance' => min(0.55, max(0, ($level - 35) / 500 + $wave * 0.02)),
             ];
@@ -139,5 +141,31 @@ final class LevelManager
             $record = max($record, (int) $level['best_score']);
         }
         return $record;
+    }
+
+    private function getUnlockedWorlds(int $highestCompleted): array
+    {
+        $worldIndexes = [];
+        for ($level = 1; $level <= min(400, $highestCompleted + 1); $level++) {
+            $worldIndexes[$this->worldIndexForLevel($level)] = true;
+        }
+        return array_map(
+            static fn (int $index): string => self::WORLDS[$index],
+            array_keys($worldIndexes)
+        );
+    }
+
+    private function worldIndexForLevel(int $level): int
+    {
+        if ($level <= 100) {
+            return (int) floor(($level - 1) / 50);
+        }
+        if ($level <= 200) {
+            return 2 + (int) floor(($level - 101) / 50);
+        }
+        if ($level <= 300) {
+            return 4;
+        }
+        return (int) floor((($level - 301) % 100) / 20);
     }
 }

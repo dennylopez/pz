@@ -7,11 +7,16 @@ export class CardDeck {
         this.cards = [];
         this.selected = null;
         this.cooldowns = new Map();
+        this.cooldownMultiplier = 1;
+        this.slotLimit = 6;
     }
 
-    setPlants(plantKeys) {
+    setPlants(plantKeys, slotLimit = this.slotLimit) {
         const standard = ["sunflower", "peashooter"];
-        this.cards = [...new Set([...standard, ...plantKeys])].filter((key) => Plant.TYPES[key]);
+        this.slotLimit = Math.max(2, slotLimit);
+        this.cards = [...new Set([...standard, ...plantKeys])]
+            .filter((key) => Plant.TYPES[key])
+            .slice(0, this.slotLimit);
         this.render();
     }
 
@@ -46,7 +51,11 @@ export class CardDeck {
         this.selected = key;
     }
 
+    setCooldownMultiplier(multiplier) {
+        this.cooldownMultiplier = multiplier;
+    }
+
     markUsed(key) {
-        this.cooldowns.set(key, performance.now() + 5000);
+        this.cooldowns.set(key, performance.now() + 5000 * this.cooldownMultiplier);
     }
 }

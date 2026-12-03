@@ -1,6 +1,7 @@
 import { Game } from "./Game.js";
 import { CardDeck } from "./CardDeck.js";
 import { SoundManager } from "./SoundManager.js";
+import { AssetLoader } from "./AssetLoader.js";
 
 const API_BASE = window.location.pathname.replace(/\/index\.php$/, "").replace(/\/$/, "");
 const apiUrl = (endpoint) => `${API_BASE || "."}/${endpoint.replace(/^\/+/, "")}`;
@@ -13,6 +14,7 @@ const levelLabel = document.querySelector("#level-label");
 const worldLabel = document.querySelector("#world-label");
 const playerName = document.querySelector("#player-name");
 const nextLevelButton = document.querySelector("#next-level-button");
+const turboButton = document.querySelector("#turbo-button");
 const dialog = document.querySelector("#panel-dialog");
 const panelTitle = document.querySelector("#panel-title");
 const panelContent = document.querySelector("#panel-content");
@@ -82,8 +84,15 @@ async function startLevel(levelNumber) {
         worldLabel.textContent = `${levelData.level.world} · ${levelData.level.difficulty}`;
         playerName.textContent = player.player.name;
         coinCount.textContent = String(player.player.coins);
-        deck.setPlants(player.inventory.map((item) => item.item_key.startsWith("plant_") ? item.item_key.slice(6) : "").filter(Boolean));
+        const seedSlots = 6 + Number(player.inventory.find((item) => item.item_key === "seed_slot")?.quantity ?? 0);
+        deck.setPlants(
+            player.inventory.map((item) => item.item_key.startsWith("plant_") ? item.item_key.slice(6) : "").filter(Boolean),
+            seedSlots,
+        );
         game.load(levelData.level, levelData.progress, player, tree);
+        deck.setCooldownMultiplier(tree.upgrades.includes("seed_cooldown") ? 0.85 : 1);
+        turboButton.textContent = "Turbo 1x";
+        turboButton.setAttribute("aria-pressed", "false");
         if (levelData.progress.campaign_complete) {
             setStatus("¡Has completado los 400 niveles! Puedes volver a jugar el último.");
         }
@@ -130,7 +139,7 @@ function updateLevelPanel(kind, data) {
     if (kind === "garden") {
         const copy = document.createElement("p");
         copy.className = "dialog-copy";
-        copy.textContent = "Planta brotes, riégalos y cosecha monedas cuando estén felices.";
+        copy.textContent = "Planta brotes y riégalos para acumular monedas pasivas: 1 moneda cada 5 minutos por maceta.";
         panelContent.append(copy);
         const grid = document.createElement("div");
         grid.className = "garden-grid";
@@ -144,7 +153,7 @@ function updateLevelPanel(kind, data) {
             title.textContent = `Maceta ${pot.slot_id}`;
             const details = document.createElement("small");
             details.textContent = pot.plant_key
-                ? `Agua ${pot.water} · Felicidad ${pot.happiness}%`
+                ? `Agua ${pot.water} · Felicidad ${pot.happiness}% · ${pot.passive_coins} monedas acumuladas`
                 : "Vacía · plantar cuesta 10 monedas";
             card.append(sprout, title, details);
             if (pot.plant_key) {
@@ -163,14 +172,15 @@ function updateLevelPanel(kind, data) {
     if (kind === "tree") {
         const card = document.createElement("article");
         card.className = "tree-card";
-        const height = document.createElement("span");
+        const height = document.createElement("img");
         height.className = "tree-height";
-        height.textContent = "🌳";
+        height.src = assets.get("tree_of_wisdom.png")?.src ?? "";
+        height.alt = "Árbol de la Sabiduría";
         const title = document.createElement("strong");
-        title.textContent = `El Árbol Sabio mide ${data.height} pies`;
+        title.textContent = `El Árbol Sabio mide ${data.height} metros`;
         const description = document.createElement("p");
         const unlocked = data.upgrades.map((key) => data.upgrade_names[key]);
-        description.textContent = unlocked.length ? `Mejoras: ${unlocked.join(" · ")}` : "Cada 25 monedas alimenta al árbol y desbloquea mejoras permanentes.";
+        description.textContent = unlocked.length ? `Mejoras: ${unlocked.join(" · ")}` : "Usa abono de la tienda para hacerlo crecer y desbloquear mejoras permanentes.";
         card.append(height, title, description);
         const feed = addActionButton(
             card,
@@ -180,7 +190,7 @@ function updateLevelPanel(kind, data) {
         feed.disabled = data.height >= 12 || data.fertilizer_available < 1;
         if (data.next_upgrade_at) {
             const next = document.createElement("small");
-            next.textContent = `Próxima mejora: ${data.next_upgrade_at} pies`;
+            next.textContent = `Próxima mejora: ${data.next_upgrade_at} metros`;
             card.append(next);
         }
         panelContent.append(card);
@@ -264,7 +274,8 @@ async function buyItem(item) {
         updateLevelPanel("shop", shop);
         const player = await request("api/player");
         game.setUnlockedPlants(player.inventory);
-        deck.setPlants(game.plantKeys);
+        const seedSlots = 6 + Number(player.inventory.find((entry) => entry.item_key === "seed_slot")?.quantity ?? 0);
+        deck.setPlants(game.plantKeys, seedSlots);
         coinCount.textContent = String(player.player.coins);
         showToast("Compra realizada. ¡Gracias, mi amigo!");
     } catch (error) {
@@ -272,8 +283,10 @@ async function buyItem(item) {
     }
 }
 
+const assets = await new AssetLoader().load();
 deck = new CardDeck(document.querySelector("#seed-bank"), (plant) => game?.setSelectedPlant(plant));
 game = new Game(canvas, {
+    assets,
     sound,
     onResources: updateResources,
     onScore: (score) => { scoreCount.textContent = String(score); },
@@ -306,6 +319,11 @@ dialog.addEventListener("close", () => {
     document.querySelector("#menu-button").textContent = game.state === "paused" ? "Reanudar" : "Pausar";
 });
 nextLevelButton.addEventListener("click", () => startLevel(nextLevel));
+turboButton.addEventListener("click", () => {
+    const speed = game.toggleTurbo();
+    turboButton.textContent = `Turbo ${speed}x`;
+    turboButton.setAttribute("aria-pressed", String(speed === 2));
+});
 window.addEventListener("beforeunload", () => game.destroy(), { once: true });
 
 setInterval(() => {

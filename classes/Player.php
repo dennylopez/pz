@@ -44,8 +44,8 @@ final class Player
 
         $ignore = $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? 'INSERT IGNORE' : 'INSERT OR IGNORE';
         $garden = $this->pdo->prepare(
-            $ignore . ' INTO zen_garden (player_id, slot_id)
-             VALUES (:player_id, :slot_id)'
+            $ignore . ' INTO zen_garden (player_id, slot_id, coin_accrued_at)
+             VALUES (:player_id, :slot_id, CURRENT_TIMESTAMP)'
         );
         for ($slotId = 1; $slotId <= 6; $slotId++) {
             $garden->execute(['player_id' => $playerId, 'slot_id' => $slotId]);

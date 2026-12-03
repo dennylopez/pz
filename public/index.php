@@ -47,6 +47,7 @@
                 <button type="button" data-panel="garden">🌼 Jardín Zen</button>
                 <button type="button" data-panel="tree">🌳 Árbol Sabio</button>
                 <button type="button" data-panel="shop">🛒 Tienda de Dave</button>
+                <button type="button" id="turbo-button" aria-pressed="false">Turbo 1x</button>
                 <button type="button" id="sound-button" aria-pressed="true">🔊 Sonido</button>
             </nav>
         </section>

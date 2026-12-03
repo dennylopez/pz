@@ -116,6 +116,7 @@ function createDatabase(): PDO
                 water INTEGER NOT NULL DEFAULT 0 CHECK (water >= 0),
                 fertilizer INTEGER NOT NULL DEFAULT 0 CHECK (fertilizer >= 0),
                 happiness INTEGER NOT NULL DEFAULT 0 CHECK (happiness BETWEEN 0 AND 100),
+                coin_accrued_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 PRIMARY KEY (player_id, slot_id),
                 FOREIGN KEY(player_id) REFERENCES players(id) ON DELETE CASCADE
@@ -124,12 +125,46 @@ function createDatabase(): PDO
         $pdo->exec(
             'CREATE TABLE IF NOT EXISTS tree_of_wisdom (
                 player_id INTEGER PRIMARY KEY,
-                height INTEGER NOT NULL DEFAULT 0 CHECK (height >= 0),
+                height INTEGER NOT NULL DEFAULT 0 CHECK (height BETWEEN 0 AND 100),
                 upgrades TEXT NOT NULL DEFAULT "[]",
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY(player_id) REFERENCES players(id) ON DELETE CASCADE
             )'
         );
+        $treeDefinition = $pdo->query(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tree_of_wisdom'"
+        )->fetchColumn();
+        if (is_string($treeDefinition) && preg_match('/height\s+between\s+0\s+and\s+12/i', $treeDefinition) === 1) {
+            $pdo->beginTransaction();
+            try {
+                $pdo->exec(
+                    'CREATE TABLE tree_of_wisdom_new (
+                        player_id INTEGER PRIMARY KEY,
+                        height INTEGER NOT NULL DEFAULT 0 CHECK (height BETWEEN 0 AND 100),
+                        upgrades TEXT NOT NULL DEFAULT "[]",
+                        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        FOREIGN KEY(player_id) REFERENCES players(id) ON DELETE CASCADE
+                    )'
+                );
+                $pdo->exec(
+                    'INSERT INTO tree_of_wisdom_new (player_id, height, upgrades, updated_at)
+                     SELECT player_id, height, upgrades, updated_at FROM tree_of_wisdom'
+                );
+                $pdo->exec('DROP TABLE tree_of_wisdom');
+                $pdo->exec('ALTER TABLE tree_of_wisdom_new RENAME TO tree_of_wisdom');
+                $pdo->commit();
+            } catch (Throwable $exception) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $exception;
+            }
+        }
+        $zenColumns = $pdo->query('PRAGMA table_info(zen_garden)')->fetchAll();
+        if (!in_array('coin_accrued_at', array_column($zenColumns, 'name'), true)) {
+            $pdo->exec('ALTER TABLE zen_garden ADD COLUMN coin_accrued_at TEXT');
+            $pdo->exec('UPDATE zen_garden SET coin_accrued_at = updated_at WHERE coin_accrued_at IS NULL');
+        }
     } else {
         $pdo->exec(
             'CREATE TABLE IF NOT EXISTS players (
@@ -182,6 +217,7 @@ function createDatabase(): PDO
                 water INT UNSIGNED NOT NULL DEFAULT 0,
                 fertilizer INT UNSIGNED NOT NULL DEFAULT 0,
                 happiness TINYINT UNSIGNED NOT NULL DEFAULT 0,
+                coin_accrued_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                 PRIMARY KEY(player_id, slot_id),
                 CONSTRAINT fk_garden_player FOREIGN KEY(player_id) REFERENCES players(id) ON DELETE CASCADE
@@ -197,6 +233,9 @@ function createDatabase(): PDO
                 CONSTRAINT fk_tree_player FOREIGN KEY(player_id) REFERENCES players(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
         );
+        if ($pdo->query("SHOW COLUMNS FROM zen_garden LIKE 'coin_accrued_at'")->fetch() === false) {
+            $pdo->exec('ALTER TABLE zen_garden ADD coin_accrued_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP');
+        }
     }
 
     return $pdo;

@@ -13,12 +13,19 @@ final class ZenGarden
 
     public function getState(int $playerId): array
     {
+        $elapsed = $this->elapsedExpression();
         $statement = $this->database->prepare(
-            'SELECT slot_id, plant_key, water, fertilizer, happiness
+            'SELECT slot_id, plant_key, water, fertilizer, happiness, coin_accrued_at,
+             ' . $elapsed . ' AS elapsed_seconds
              FROM zen_garden WHERE player_id = :player_id ORDER BY slot_id'
         );
         $statement->execute(['player_id' => $playerId]);
-        return $statement->fetchAll();
+        $pots = $statement->fetchAll();
+        foreach ($pots as &$pot) {
+            $pot['passive_coins'] = $this->pendingCoins($pot);
+        }
+        unset($pot);
+        return $pots;
     }
 
     public function interact(int $playerId, int $slot, string $action): array
@@ -32,6 +39,7 @@ final class ZenGarden
 
         $this->database->beginTransaction();
         try {
+            $this->collectPassiveCoins($playerId);
             $find = $this->database->prepare(
                 'SELECT plant_key, water, fertilizer, happiness FROM zen_garden
                  WHERE player_id = :player_id AND slot_id = :slot'
@@ -48,14 +56,17 @@ final class ZenGarden
                 }
                 $this->changeBalance($playerId, 'coins', -10);
                 $this->database->prepare(
-                    'UPDATE zen_garden SET plant_key = :plant, happiness = 10,
+                    'UPDATE zen_garden SET plant_key = :plant, water = 0, fertilizer = 0,
+                     happiness = 10, coin_accrued_at = CURRENT_TIMESTAMP,
                      updated_at = CURRENT_TIMESTAMP WHERE player_id = :player_id AND slot_id = :slot'
                 )->execute(['plant' => 'sprout', 'player_id' => $playerId, 'slot' => $slot]);
             } elseif ($action === 'water') {
                 $this->requirePlant($pot);
                 $limit = $this->database->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? 'LEAST' : 'MIN';
                 $this->database->prepare(
-                    'UPDATE zen_garden SET water = water + 1, happiness = ' . $limit . '(100, happiness + 15),
+                    'UPDATE zen_garden SET coin_accrued_at =
+                     CASE WHEN water = 0 THEN CURRENT_TIMESTAMP ELSE coin_accrued_at END,
+                     water = water + 1, happiness = ' . $limit . '(100, happiness + 15),
                      updated_at = CURRENT_TIMESTAMP WHERE player_id = :player_id AND slot_id = :slot'
                 )->execute(['player_id' => $playerId, 'slot' => $slot]);
             } elseif ($action === 'fertilize') {
@@ -74,7 +85,8 @@ final class ZenGarden
                 $this->changeBalance($playerId, 'coins', 40);
                 $this->database->prepare(
                     'UPDATE zen_garden SET plant_key = NULL, water = 0, fertilizer = 0, happiness = 0,
-                     updated_at = CURRENT_TIMESTAMP WHERE player_id = :player_id AND slot_id = :slot'
+                     coin_accrued_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+                     WHERE player_id = :player_id AND slot_id = :slot'
                 )->execute(['player_id' => $playerId, 'slot' => $slot]);
             }
             $this->database->commit();
@@ -124,5 +136,47 @@ final class ZenGarden
         if ($statement->rowCount() !== 1) {
             throw new InvalidArgumentException('Necesitas abono. Puedes comprarlo en la tienda.');
         }
+    }
+
+    private function pendingCoins(array $pot): int
+    {
+        if ($pot['plant_key'] === null || (int) $pot['water'] < 1) {
+            return 0;
+        }
+        return min(50, max(0, intdiv((int) $pot['elapsed_seconds'], 300)));
+    }
+
+    private function collectPassiveCoins(int $playerId): void
+    {
+        $elapsed = $this->elapsedExpression();
+        $statement = $this->database->prepare(
+            'SELECT slot_id, plant_key, water, coin_accrued_at,
+             ' . $elapsed . ' AS elapsed_seconds
+             FROM zen_garden WHERE player_id = :player_id ORDER BY slot_id'
+        );
+        $statement->execute(['player_id' => $playerId]);
+        $update = $this->database->prepare(
+            'UPDATE zen_garden SET coin_accrued_at = CURRENT_TIMESTAMP
+             WHERE player_id = :player_id AND slot_id = :slot'
+        );
+        $coins = 0;
+        foreach ($statement->fetchAll() as $pot) {
+            $earned = $this->pendingCoins($pot);
+            if ($earned < 1) {
+                continue;
+            }
+            $coins += $earned;
+            $update->execute(['player_id' => $playerId, 'slot' => $pot['slot_id']]);
+        }
+        if ($coins > 0) {
+            $this->changeBalance($playerId, 'coins', $coins);
+        }
+    }
+
+    private function elapsedExpression(): string
+    {
+        return $this->database->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql'
+            ? 'GREATEST(0, TIMESTAMPDIFF(SECOND, coin_accrued_at, CURRENT_TIMESTAMP))'
+            : "MAX(0, CAST((julianday('now') - julianday(coin_accrued_at)) * 86400 AS INTEGER))";
     }
 }

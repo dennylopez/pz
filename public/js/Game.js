@@ -18,6 +18,9 @@ export class Game {
         this.context = canvas.getContext("2d");
         if (!this.context) throw new Error("Este navegador no pudo iniciar Canvas 2D.");
         this.options = options;
+        this.assets = options.assets ?? null;
+        this.boardCache = null;
+        this.boardCacheWorldIndex = null;
         this.grid = new Grid();
         this.combat = new CombatManager();
         this.PeaClass = Pea;
@@ -32,18 +35,20 @@ export class Game {
         this.waveIndex = 0;
         this.waveSpawned = 0;
         this.waveTimer = 0;
+        this.finalWaveAnnounced = false;
+        this.speedMultiplier = 1;
         this.state = "loading";
         this.lastFrame = 0;
         this.zombies = [];
         this.peas = [];
-        this.mowers = Array.from({ length: Grid.ROWS }, (_, row) => new LawnMower(row));
+        this.mowers = Array.from({ length: this.grid.rows }, (_, row) => new LawnMower(row, this.grid.cellHeight, this.assets));
         this.particles = new ParticleSystem();
         this.sound = options.sound;
         this.sunManager = new SunManager((amount) => {
             this.suns += amount + (this.upgrades.includes("sun_bonus") ? 5 : 0);
             this.options.onResources(this.suns);
             this.sound.playSun();
-        });
+        }, 8, this.assets);
         this.onPointerDown = this.handlePointerDown.bind(this);
         this.canvas.addEventListener("pointerdown", this.onPointerDown);
         this.frame = this.frame.bind(this);
@@ -66,16 +71,21 @@ export class Game {
         this.waveIndex = 0;
         this.waveSpawned = 0;
         this.waveTimer = 0;
-        this.grid = new Grid();
+        this.finalWaveAnnounced = false;
+        this.speedMultiplier = 1;
+        this.grid = new Grid(level.world_index);
+        this.boardCache = null;
+        this.boardCacheWorldIndex = null;
         this.zombies = [];
         this.peas = [];
-        this.mowers = Array.from({ length: Grid.ROWS }, (_, row) => new LawnMower(row));
+        const mowerCharges = this.upgrades.includes("gold_mowers") ? 2 : 1;
+        this.mowers = Array.from({ length: this.grid.rows }, (_, row) => new LawnMower(row, this.grid.cellHeight, this.assets, mowerCharges));
         this.particles = new ParticleSystem();
         this.sunManager = new SunManager((amount) => {
             this.suns += amount + (this.upgrades.includes("sun_bonus") ? 5 : 0);
             this.options.onResources(this.suns);
             this.sound.playSun();
-        }, level.sun_drop_seconds);
+        }, level.world_index === 1 ? 0 : level.sun_drop_seconds, this.assets);
         this.sunManager.timer = 1;
         this.state = "playing";
         this.options.onResources(this.suns);
@@ -89,7 +99,7 @@ export class Game {
         if (this.state === "playing") {
             const dt = this.lastFrame ? Math.min((timestamp - this.lastFrame) / 1000, 0.05) : 0;
             this.lastFrame = timestamp;
-            this.update(dt);
+            this.update(dt * this.speedMultiplier);
         }
         this.draw(timestamp);
         if (this.state === "playing" || this.state === "paused") requestAnimationFrame(this.frame);
@@ -101,13 +111,13 @@ export class Game {
         for (const plant of this.grid.plants()) plant.update(dt, this);
         this.combat.update(this, dt);
         for (const mower of this.mowers) {
-            const threat = this.zombies.some((zombie) => !zombie.dead && zombie.row === mower.row && zombie.x < 64);
+            const threat = this.zombies.some((zombie) => !zombie.dead && zombie.row === mower.row && zombie.x < 15);
             if (threat && !mower.used) {
                 mower.trigger();
-                this.sound.playPop();
+                this.sound.playMower?.();
                 this.options.onStatus("¡Podadora activada!");
             }
-            mower.update(dt, this.zombies, this.sound, () => this.addScore(100));
+            mower.update(dt, this.zombies, this.sound, () => this.addScore(100), this.particles);
         }
         this.particles.update(dt);
         this.spawnWaves(dt);
@@ -128,19 +138,35 @@ export class Game {
         const wave = this.level.waves[this.waveIndex];
         if (!wave || this.elapsed < wave.at) return;
         this.waveTimer += dt;
-        if (this.waveSpawned === 0 || this.waveTimer >= 1.35) {
+        if (this.waveSpawned === 0 || this.waveTimer >= (wave.spawn_interval ?? 1.35)) {
             this.waveTimer = 0;
-            const kind = this.chooseZombie(wave);
-            const row = Math.floor(Math.random() * Grid.ROWS);
-            if (kind === "bucket") {
-                this.zombies.push(new BucketheadZombie(row, this.level.id, this.level.zombie_speed_multiplier, this.level.zombie_hp_multiplier));
-            } else if (kind === "pole") {
-                this.zombies.push(new PoleVaultingZombie(row, this.level.id, this.level.zombie_speed_multiplier, this.level.zombie_hp_multiplier));
-            } else {
-                this.zombies.push(new Zombie(row, this.level.id, kind, this.level.zombie_speed_multiplier, this.level.zombie_hp_multiplier));
+            if (this.waveIndex === this.level.waves.length - 1 && !this.finalWaveAnnounced) {
+                this.finalWaveAnnounced = true;
+                this.sound.playWaveAlert?.();
             }
+            const kind = this.chooseZombie(wave);
+            const row = Math.floor(Math.random() * this.grid.rows);
+            if (kind === "bucket") {
+                this.zombies.push(new BucketheadZombie(row, this.level.id, this.level.zombie_speed_multiplier, this.level.zombie_hp_multiplier, this.assets, this.grid.cellHeight));
+            } else if (kind === "pole") {
+                this.zombies.push(new PoleVaultingZombie(row, this.level.id, this.level.zombie_speed_multiplier, this.level.zombie_hp_multiplier, this.assets, this.grid.cellHeight));
+            } else {
+                this.zombies.push(new Zombie(
+                    row,
+                    this.level.id,
+                    kind,
+                    this.level.zombie_speed_multiplier,
+                    this.level.zombie_hp_multiplier,
+                    this.assets,
+                    this.grid.cellHeight,
+                ));
+            }
+            this.sound.playZombieGroan?.();
             this.waveSpawned += 1;
-            this.options.onStatus(`Oleada ${this.waveIndex + 1} de ${this.level.waves.length}: ${this.waveSpawned}/${wave.count}`);
+            const waveLabel = this.waveIndex === this.level.waves.length - 1
+                ? `¡Se acerca una gran oleada! ${this.waveSpawned}/${wave.count}`
+                : `Oleada ${this.waveIndex + 1} de ${this.level.waves.length}: ${this.waveSpawned}/${wave.count}`;
+            this.options.onStatus(waveLabel);
             if (this.waveSpawned >= wave.count) {
                 this.waveIndex += 1;
                 this.waveSpawned = 0;
@@ -151,6 +177,14 @@ export class Game {
 
     chooseZombie(wave) {
         const roll = Math.random();
+        if (this.level.id >= 301 && roll < wave.special_chance * 0.4) return "gargantuar";
+        if (this.level.id >= 201 && roll < wave.special_chance * 0.9) {
+            return roll < wave.special_chance * 0.4 ? "miner"
+                : roll < wave.special_chance * 0.7 ? "balloon" : "catapult";
+        }
+        if (this.level.id >= 101 && this.level.id <= 200 && roll < wave.special_chance * 0.25) return "football";
+        if (this.level.world_index === 2 && roll < wave.special_chance * 0.5) return "snorkel";
+        if (this.level.world_index === 2 && roll < wave.special_chance) return "dolphin";
         if (this.level.id > 10 && roll < wave.special_chance) return "pole";
         if (this.level.id > 25 && roll < wave.special_chance + wave.armor_chance * 0.42) return "bucket";
         if (roll < wave.armor_chance) return "cone";
@@ -167,6 +201,23 @@ export class Game {
         if (!cell || !this.selectedPlant || this.grid.get(cell.row, cell.column)) return;
         const definition = Plant.TYPES[this.selectedPlant];
         if (!definition || !this.plantKeys.includes(this.selectedPlant)) return;
+        const surface = this.grid.getSurface(cell.row, cell.column);
+        if (this.selectedPlant === "lilypad" && !this.grid.isWaterLane(cell.row)) {
+            this.options.onStatus("El nenúfar solo se puede plantar en el agua.");
+            return;
+        }
+        if (this.selectedPlant === "flowerpot" && this.grid.worldIndex !== 4) {
+            this.options.onStatus("Las macetas solo se usan en el tejado.");
+            return;
+        }
+        if (this.grid.isWaterLane(cell.row) && this.selectedPlant !== "lilypad" && surface?.type !== "lilypad") {
+            this.options.onStatus("Necesitas un nenúfar para plantar en el agua.");
+            return;
+        }
+        if (this.grid.worldIndex === 4 && this.selectedPlant !== "flowerpot" && surface?.type !== "flowerpot") {
+            this.options.onStatus("Necesitas una maceta para plantar en el tejado.");
+            return;
+        }
         if (this.suns < definition.cost) {
             this.options.onStatus("No tienes suficientes soles para esa semilla.");
             return;
@@ -175,7 +226,8 @@ export class Game {
         const Constructor = constructors[this.selectedPlant];
         const plant = Constructor
             ? new Constructor(cell.row, cell.column, this.grid, this.upgrades)
-            : new Plant(this.selectedPlant, cell.row, cell.column, this.grid, this.upgrades);
+            : new Plant(this.selectedPlant, cell.row, cell.column, this.grid, this.upgrades, this.assets);
+        plant.assets = this.assets;
         if (!this.grid.place(plant)) return;
         this.suns -= definition.cost;
         this.options.onResources(this.suns);
@@ -185,6 +237,11 @@ export class Game {
 
     setSelectedPlant(key) {
         this.selectedPlant = key;
+    }
+
+    toggleTurbo() {
+        this.speedMultiplier = this.speedMultiplier === 1 ? 2 : 1;
+        return this.speedMultiplier;
     }
 
     setUnlockedPlants(inventory) {
@@ -249,6 +306,43 @@ export class Game {
     }
 
     drawBoard(context, timestamp) {
+        const worldIndex = this.level?.world_index ?? 0;
+        if (!this.boardCache || this.boardCacheWorldIndex !== worldIndex) {
+            let cacheCanvas = null;
+            if (typeof OffscreenCanvas === "function") {
+                cacheCanvas = new OffscreenCanvas(800, 500);
+            } else if (typeof document !== "undefined") {
+                cacheCanvas = document.createElement("canvas");
+                cacheCanvas.width = 800;
+                cacheCanvas.height = 500;
+            }
+            const cacheContext = cacheCanvas?.getContext("2d");
+            if (!cacheContext) {
+                this.drawBoardContent(context);
+                return;
+            }
+            this.drawBoardContent(cacheContext);
+            this.boardCache = cacheCanvas;
+            this.boardCacheWorldIndex = worldIndex;
+        }
+        context.drawImage(this.boardCache, 0, 0);
+        if (worldIndex === 2) {
+            context.save();
+            context.strokeStyle = "rgb(225 251 245 / 40%)";
+            for (const row of [2, 3]) {
+                const y = row * this.grid.cellHeight;
+                for (let x = this.grid.left + (timestamp / 40 % 90); x < 800; x += 90) {
+                    context.beginPath();
+                    context.moveTo(x, y + this.grid.cellHeight * 0.3);
+                    context.quadraticCurveTo(x + 18, y + this.grid.cellHeight * 0.2, x + 36, y + this.grid.cellHeight * 0.3);
+                    context.stroke();
+                }
+            }
+            context.restore();
+        }
+    }
+
+    drawBoardContent(context) {
         const colors = this.level?.world_index === 1
             ? ["#536842", "#5b7048"]
             : this.level?.world_index === 2
@@ -259,41 +353,55 @@ export class Game {
                         ? ["#90ad5e", "#a0bb6c"]
                         : ["#83b856", "#91c262"];
         context.clearRect(0, 0, 800, 500);
-        context.fillStyle = "#d7d2a4";
-        context.fillRect(0, 0, 80, 500);
-        context.fillStyle = "#829a60";
-        context.fillRect(0, 0, 80, 500);
-        for (let row = 0; row < Grid.ROWS; row += 1) {
-            const y = row * 100;
-            context.fillStyle = colors[row % 2];
-            context.fillRect(Grid.LEFT, y, Grid.WIDTH, 100);
-            if (this.level?.world_index === 2 && (row === 1 || row === 3)) {
-                context.fillStyle = "rgb(83 171 202 / 42%)";
-                context.fillRect(Grid.LEFT, y, Grid.WIDTH, 100);
-                context.strokeStyle = "rgb(225 251 245 / 40%)";
-                for (let x = 95 + (timestamp / 40 % 90); x < 800; x += 90) {
-                    context.beginPath();
-                    context.moveTo(x, y + 23);
-                    context.quadraticCurveTo(x + 18, y + 16, x + 36, y + 23);
-                    context.stroke();
-                }
+        const backgroundName = this.level?.world_index === 1 ? "night_background.jpg"
+            : this.level?.world_index === 2 ? "pool_day_background.jpg"
+                : this.level?.world_index === 4 ? "roof_day_background.jpg"
+                    : this.level?.world_index === 3 ? "lawn_background.jpg" : "lawn_day_classic.jpg";
+        const background = this.assets?.get(backgroundName);
+        const hasBackground = background?.complete && background.naturalWidth > 0;
+        if (hasBackground) {
+            context.drawImage(background, 0, 0, 800, 500);
+        } else {
+            context.fillStyle = colors[0];
+            context.fillRect(0, 0, 800, 500);
+        }
+        context.fillStyle = "rgb(24 43 23 / 12%)";
+        context.fillRect(0, 0, 800, 500);
+        for (let row = 0; row < this.grid.rows; row += 1) {
+            const y = row * this.grid.cellHeight;
+            context.fillStyle = hasBackground
+                ? row % 2 === 0 ? "rgb(0 0 0 / 8%)" : "rgb(255 255 255 / 10%)"
+                : colors[row % 2];
+            context.fillRect(this.grid.left, y, this.grid.width, this.grid.cellHeight);
+            if (this.grid.isWaterLane(row)) {
+                context.fillStyle = "rgb(55 155 190 / 50%)";
+                context.fillRect(this.grid.left, y, this.grid.width, this.grid.cellHeight);
             }
-            for (let column = 0; column < Grid.COLUMNS; column += 1) {
+            for (let column = 0; column < this.grid.columns; column += 1) {
                 if ((row + column) % 2 === 0) {
                     context.fillStyle = "rgb(255 255 255 / 7%)";
-                    context.fillRect(Grid.LEFT + column * this.grid.cellWidth, y, this.grid.cellWidth, 100);
+                    context.fillRect(this.grid.left + column * this.grid.cellWidth, y, this.grid.cellWidth, this.grid.cellHeight);
                 }
             }
             context.strokeStyle = "rgb(39 71 30 / 18%)";
             context.lineWidth = 1;
             context.beginPath();
-            context.moveTo(Grid.LEFT, y + 99.5);
-            context.lineTo(800, y + 99.5);
+            context.moveTo(this.grid.left, y + this.grid.cellHeight - 0.5);
+            context.lineTo(800, y + this.grid.cellHeight - 0.5);
             context.stroke();
         }
+        if (this.grid.worldIndex === 4) {
+            context.strokeStyle = "rgb(92 57 33 / 28%)";
+            for (let x = this.grid.left + 35; x < 800; x += 70) {
+                context.beginPath();
+                context.moveTo(x, 0);
+                context.lineTo(x - 45, 500);
+                context.stroke();
+            }
+        }
         context.strokeStyle = "rgb(39 71 30 / 12%)";
-        for (let column = 1; column < Grid.COLUMNS; column += 1) {
-            const x = Grid.LEFT + column * this.grid.cellWidth;
+        for (let column = 1; column < this.grid.columns; column += 1) {
+            const x = this.grid.left + column * this.grid.cellWidth;
             context.beginPath();
             context.moveTo(x, 0);
             context.lineTo(x, 500);
@@ -301,7 +409,7 @@ export class Game {
         }
         if (this.level?.world_index === 3) {
             context.fillStyle = "rgb(237 239 225 / 12%)";
-            context.fillRect(Grid.LEFT, 0, Grid.WIDTH, 500);
+            context.fillRect(this.grid.left, 0, this.grid.width, 500);
         }
     }
 

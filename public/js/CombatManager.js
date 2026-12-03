@@ -13,12 +13,47 @@ export class CombatManager {
                         game.particles.burst(target.x, target.y - 20, target.kind === "cone" ? "#ee8d31" : "#b8c2c7", 9);
                     }
                 }
-                game.particles.burst(pea.x, pea.y, pea.frozen ? "#9deaff" : "#7ad64d", 3);
+                game.particles.burstDirectional(
+                    target.x,
+                    target.y - 14,
+                    pea.frozen ? "#9deaff" : "#7ad64d",
+                    8,
+                    -1,
+                );
                 pea.dead = true;
                 game.addScore(target.dead ? 100 : 10);
+                game.sound.playImpact?.();
             }
         }
         game.peas = game.peas.filter((pea) => !pea.dead);
+
+        for (const plant of game.grid.plants()) {
+            if (plant.type === "cherrybomb" && plant.age >= 0.6 && plant.health > 0) {
+                for (const target of game.zombies) {
+                    if (target.dead || Math.abs(target.row - plant.row) > 1 || Math.abs(target.x - plant.x) > 115) continue;
+                    target.takeDamage(target.health + 1);
+                    game.particles.burst(target.x, target.y, "#f36a35", 20);
+                    game.addScore(100);
+                }
+                plant.health = 0;
+                game.sound.playPop();
+                continue;
+            }
+            if (plant.type !== "chomper" || plant.cooldown > 0) continue;
+            const target = game.zombies.find((zombie) =>
+                !zombie.dead
+                && zombie.row === plant.row
+                && zombie.x >= plant.x - 24
+                && zombie.x <= plant.x + 42,
+            );
+            if (!target) continue;
+            target.takeDamage(target.health + 1);
+            plant.cooldown = 10;
+            plant.setState("DIGESTING");
+            game.particles.burst(target.x, target.y, target.color, 16);
+            game.addScore(100);
+            game.sound.playCrunch?.();
+        }
 
         for (const zombie of game.zombies) {
             if (zombie.dead) continue;
@@ -27,7 +62,7 @@ export class CombatManager {
                 if (zombie.kind === "pole" && !zombie.jumped) {
                     zombie.jumped = true;
                     zombie.x = plant.x - 44;
-                    zombie.state = "walk";
+                    zombie.state = "WALKING";
                     continue;
                 }
                 if (plant.type === "potato" && plant.armed) {
@@ -42,20 +77,21 @@ export class CombatManager {
                     game.sound.playPop();
                     continue;
                 }
-                zombie.state = "eat";
+                zombie.state = "EATING";
                 zombie.target = plant;
                 if (zombie.attackTimer >= 0.75) {
                     plant.health -= zombie.attack;
                     zombie.attackTimer = 0;
                     game.particles.burst(plant.x + 8, plant.y, "#84bb61", 2);
+                    game.sound.playCrunch?.();
                 }
-            } else if (zombie.state === "eat") {
-                zombie.state = "walk";
+            } else if (zombie.state === "EATING") {
+                zombie.state = "WALKING";
                 zombie.target = null;
             }
         }
 
-        for (const zombie of game.zombies) zombie.update(dt);
+        for (const zombie of game.zombies) zombie.update(dt, game);
         for (const plant of game.grid.plants()) {
             if (plant.health <= 0) {
                 plant.dead = true;
@@ -63,7 +99,7 @@ export class CombatManager {
                 game.particles.burst(plant.x, plant.y, plant.definition.color, 12);
             }
         }
-        game.zombies = game.zombies.filter((zombie) => !zombie.dead || zombie.dyingFor < 0.55);
+        game.zombies = game.zombies.filter((zombie) => !zombie.dead || zombie.dyingFor < 1.2);
     }
 
     columnForX(game, x) {

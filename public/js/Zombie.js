@@ -1,108 +1,236 @@
+const ZOMBIE_SPRITES = {
+    basic: "zombie_basic.png",
+    cone: "zombie_cone.png",
+    bucket: "zombie_bucket.png",
+    snorkel: "zombie_snorkel.png",
+    dolphin: "zombie_dolphin_rider.png",
+    miner: "zombie_miner.png",
+    balloon: "balloon_zombie.png",
+    gargantuar: "gargantuar.png",
+    football: "football_zombie.png",
+    catapult: "catapult_zombie.png",
+};
+
 export class Zombie {
-    constructor(row, level, kind = "basic", speedMultiplier = 1, hpMultiplier = 1) {
+    constructor(row, level, kind = "basic", speedMultiplier = 1, hpMultiplier = 1, assets = null, laneHeight = 100) {
         this.row = row;
+        this.lane = row;
         this.kind = kind;
+        this.assets = assets;
+        this.laneHeight = laneHeight;
         this.x = 810 + Math.random() * 20;
-        this.y = row * 100 + 51;
-        this.baseSpeed = kind === "pole" ? 22 : 14 + Math.random() * 4;
+        this.y = row * laneHeight + laneHeight * 0.51;
+        this.baseSpeed = kind === "gargantuar" ? 8
+            : kind === "football" ? 20
+            : kind === "balloon" ? 19
+                : kind === "catapult" ? 12
+                : kind === "miner" ? 24
+                    : kind === "dolphin" ? 28
+            : kind === "pole" ? 22
+                : kind === "snorkel" ? 17 : 14 + Math.random() * 4;
         this.speed = this.baseSpeed * speedMultiplier * (1 + level * 0.0007);
-        const health = kind === "bucket" ? 900 : kind === "cone" ? 500 : kind === "pole" ? 380 : 200;
+        const health = kind === "gargantuar" ? 4200
+            : kind === "football" ? 1400
+            : kind === "balloon" ? 260
+                : kind === "catapult" ? 1100
+                : kind === "miner" ? 340
+                    : kind === "bucket" ? 900
+            : kind === "dolphin" ? 360
+                : kind === "cone" ? 500
+                    : kind === "pole" ? 380
+                        : kind === "snorkel" ? 280 : 200;
         this.health = health * hpMultiplier;
         this.maxHealth = this.health;
-        this.attack = kind === "pole" ? 24 : 20;
-        this.color = kind === "bucket" ? "#aeb6bd" : kind === "cone" ? "#ee8d31" : "#8d9f80";
+        this.attack = kind === "gargantuar" ? 90
+            : kind === "football" ? 50 : kind === "pole" ? 24 : 20;
+        this.color = kind === "gargantuar" ? "#716d5f"
+            : kind === "football" ? "#4c5a35"
+            : kind === "bucket" ? "#aeb6bd" : kind === "cone" ? "#ee8d31" : "#8d9f80";
         this.frozenFor = 0;
+        this.status = "NORMAL";
+        this.hitFlash = 0;
         this.attackTimer = 0;
         this.target = null;
-        this.state = "walk";
+        this.state = "WALKING";
         this.dead = false;
         this.dyingFor = 0;
+        this.armLost = false;
+        this.pendingArm = false;
+        this.pendingHead = false;
         this.jumped = false;
     }
 
+    get hp() {
+        return this.health;
+    }
+
+    set hp(value) {
+        this.health = value;
+    }
+
     takeDamage(amount, frozen = false, slowBonus = false) {
-        this.health -= amount;
-        if (frozen) this.frozenFor = Math.max(this.frozenFor, slowBonus ? 4.5 : 3.2);
-        if (this.health <= 0) {
+        if (this.dead || amount <= 0) return;
+        this.health = Math.max(0, this.health - amount);
+        this.hitFlash = 0.08;
+        if (frozen) {
+            this.frozenFor = Math.max(this.frozenFor, 5);
+            this.status = "FROZEN";
+        }
+        if (!this.armLost && this.health <= this.maxHealth * 0.5) {
+            this.armLost = true;
+            this.pendingArm = true;
+        }
+        if (this.health === 0) {
             this.dead = true;
-            this.state = "die";
+            this.state = "COLLAPSING";
+            this.dyingFor = 0;
+            this.pendingHead = true;
         }
     }
 
-    update(dt) {
+    update(dt, game) {
+        if (this.pendingArm && game?.particles) {
+            game.particles.addSprite(
+                this.assets?.get("zombie_falling_arm.png"),
+                this.x - 8,
+                this.y - 12,
+                {
+                    vx: -100,
+                    vy: -175,
+                    gravity: 430,
+                    spin: -7,
+                    groundY: (this.row + 1) * this.laneHeight - 5,
+                    size: 28,
+                    color: this.color,
+                },
+            );
+            this.pendingArm = false;
+        }
+        if (this.pendingHead && game?.particles) {
+            game.particles.addSprite(
+                this.assets?.get("zombie_head_lost.png"),
+                this.x,
+                this.y - 55,
+                {
+                    vx: -75,
+                    vy: -205,
+                    gravity: 420,
+                    spin: -9,
+                    groundY: (this.row + 1) * this.laneHeight - 5,
+                    life: 1.8,
+                    size: 30,
+                    color: this.color,
+                },
+            );
+            this.pendingHead = false;
+        }
+
         if (this.dead) {
             this.dyingFor += dt;
             return;
         }
+        this.hitFlash = Math.max(0, this.hitFlash - dt);
         this.frozenFor = Math.max(0, this.frozenFor - dt);
-        if (this.state === "eat" && this.target && !this.target.dead) {
+        if (this.frozenFor === 0) this.status = "NORMAL";
+        if (this.state === "EATING" && this.target && !this.target.dead) {
             this.attackTimer += dt * (this.frozenFor > 0 ? 0.5 : 1);
         } else {
-            this.state = "walk";
+            this.state = "WALKING";
             this.target = null;
             this.x -= this.speed * (this.frozenFor > 0 ? 0.5 : 1) * dt;
         }
     }
 
-    draw(context, time) {
-        if (this.dyingFor > 0.55) return;
-        const stride = this.state === "walk" ? Math.sin(time / 120 + this.row) * 2 : 0;
-        context.save();
-        context.translate(this.x, this.y + stride);
-        context.fillStyle = "rgb(40 43 31 / 18%)";
-        context.beginPath();
-        context.ellipse(0, 26, 17, 5, 0, 0, Math.PI * 2);
-        context.fill();
+    drawFallback(context) {
         context.fillStyle = this.color;
         context.beginPath();
-        context.ellipse(0, 3, 15, 23, 0, 0, Math.PI * 2);
+        context.ellipse(0, -48, 15, 23, 0, 0, Math.PI * 2);
         context.fill();
         context.fillStyle = "#d6c6a9";
         context.beginPath();
-        context.arc(2, -17, 13, 0, Math.PI * 2);
+        context.arc(2, -76, 13, 0, Math.PI * 2);
         context.fill();
         context.fillStyle = "#24271e";
-        context.fillRect(-7, -20, 3, 3);
-        context.fillRect(4, -20, 3, 3);
+        context.fillRect(-7, -79, 3, 3);
+        context.fillRect(4, -79, 3, 3);
         context.strokeStyle = "#4d483b";
         context.lineWidth = 2;
         context.beginPath();
-        context.moveTo(-2, -11);
-        context.lineTo(6, -10);
+        context.moveTo(-2, -70);
+        context.lineTo(6, -69);
         context.stroke();
         if (this.kind === "cone") {
             context.fillStyle = "#ef8732";
             context.beginPath();
-            context.moveTo(-9, -26);
-            context.lineTo(10, -26);
-            context.lineTo(2, -45);
+            context.moveTo(-9, -85);
+            context.lineTo(10, -85);
+            context.lineTo(2, -104);
             context.closePath();
             context.fill();
         } else if (this.kind === "bucket") {
             context.fillStyle = "#b8c2c7";
-            context.fillRect(-11, -34, 24, 13);
+            context.fillRect(-11, -93, 24, 13);
             context.fillStyle = "#71818a";
-            context.fillRect(-11, -34, 24, 3);
+            context.fillRect(-11, -93, 24, 3);
         } else if (this.kind === "pole" && !this.jumped) {
             context.strokeStyle = "#653c24";
             context.lineWidth = 4;
             context.beginPath();
-            context.moveTo(-13, 0);
-            context.lineTo(25, -35);
+            context.moveTo(-13, -48);
+            context.lineTo(25, -83);
             context.stroke();
         }
-        if (this.frozenFor > 0) {
-            context.strokeStyle = "rgb(114 229 255 / 75%)";
-            context.lineWidth = 3;
+    }
+
+    draw(context, time) {
+        if (this.dead && this.dyingFor >= 1.2) return;
+        const groundY = this.y + this.laneHeight / 2 - 5;
+        const gait = this.state === "WALKING" ? Math.sin(time / 120 + this.row) : 0;
+        const rotation = this.dead
+            ? -0.75
+            : this.state === "EATING"
+                ? -0.07 + Math.sin(time / 75) * 0.045
+                : gait * (3 * Math.PI / 180);
+        const hipScale = this.state === "WALKING" ? 1 + Math.abs(gait) * 0.012 : 1;
+        const spriteName = this.dead
+            ? "zombie_body_collapse.png"
+            : this.armLost
+                ? "zombie_walk_arm_lost.png"
+                : ZOMBIE_SPRITES[this.kind] ?? ZOMBIE_SPRITES.basic;
+        const sprite = this.assets?.get(spriteName);
+        const gargantuar = this.kind === "gargantuar";
+
+        context.save();
+        context.fillStyle = "rgb(40 43 31 / 18%)";
+        context.beginPath();
+        context.ellipse(this.x, groundY, 18, 5, 0, 0, Math.PI * 2);
+        context.fill();
+        context.globalAlpha = this.dead ? Math.max(0, 1 - this.dyingFor / 1.2) : 1;
+        context.translate(this.x, groundY);
+        context.rotate(rotation);
+        context.scale(1, hipScale);
+        if (this.hitFlash > 0) {
+            context.filter = this.hitFlash > 0.04
+                ? "brightness(0) invert(1)"
+                : "brightness(0) invert(1) sepia(1) saturate(8) hue-rotate(320deg)";
+        }
+        if (sprite?.complete && sprite.naturalWidth > 0) {
+            context.drawImage(sprite, gargantuar ? -55 : -36, gargantuar ? -138 : -96, gargantuar ? 110 : 72, gargantuar ? 138 : 96);
+        } else {
+            this.drawFallback(context);
+        }
+        context.filter = "none";
+        if (this.frozenFor > 0 && !this.dead) {
+            context.fillStyle = "rgb(95 205 255 / 28%)";
             context.beginPath();
-            context.arc(0, 0, 21, 0, Math.PI * 2);
-            context.stroke();
+            context.ellipse(0, -49, 30, 45, 0, 0, Math.PI * 2);
+            context.fill();
         }
-        if (this.health < this.maxHealth) {
+        if (!this.dead && this.health < this.maxHealth) {
             context.fillStyle = "#572c27";
-            context.fillRect(-15, -47, 30, 4);
+            context.fillRect(-15, -100, 30, 4);
             context.fillStyle = "#b6de46";
-            context.fillRect(-15, -47, 30 * Math.max(0, this.health / this.maxHealth), 4);
+            context.fillRect(-15, -100, 30 * Math.max(0, this.health / this.maxHealth), 4);
         }
         context.restore();
     }

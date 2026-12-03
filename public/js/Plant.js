@@ -1,11 +1,19 @@
 export class Plant {
     static TYPES = {
         sunflower: { name: "Girasol", icon: "🌻", asset: "sunflower.png", cost: 50, health: 300, color: "#f5c84c" },
+        sunshroom: { name: "Seta Solar", icon: "🍄", asset: "sun_shroom.png", cost: 25, health: 180, color: "#a784bd" },
         peashooter: { name: "Lanzaguisantes", icon: "🌱", asset: "peashooter.png", cost: 100, health: 300, color: "#57a64b" },
+        gatlingpea: { name: "Guisantralladora", icon: "🌿", asset: "gatling_pea.png", cost: 250, health: 300, color: "#478c3b" },
+        lilypad: { name: "Nenúfar", icon: "🪷", asset: "lily_pad.png", cost: 25, health: 500, color: "#66a84d" },
+        flowerpot: { name: "Maceta", icon: "🪴", asset: "flower_pot.png", cost: 25, health: 700, color: "#a87043" },
         wallnut: { name: "Nuez", icon: "🥔", asset: "wallnut.png", cost: 50, health: 4000, color: "#9b6844" },
         potato: { name: "Papapum", icon: "🥔", asset: "potato_mine.png", cost: 25, health: 300, color: "#c69054" },
         snowpea: { name: "Hielo", icon: "❄️", asset: "snow_pea.png", cost: 175, health: 300, color: "#63c9e8" },
+        puffshroom: { name: "Seta", icon: "🍄", asset: "puff_shroom.png", cost: 0, health: 180, color: "#a784bd" },
         repeater: { name: "Repetidora", icon: "🌱", asset: "repeater.png", cost: 200, health: 300, color: "#478c3b" },
+        cabbagepult: { name: "Coltapulta", icon: "🥬", asset: "cabbage_pult.png", cost: 100, health: 300, color: "#6da34b" },
+        cornpult: { name: "Maíz-pulta", icon: "🌽", asset: "corn_pult.png", cost: 100, health: 300, color: "#e5bd45" },
+        melonpult: { name: "Melonpulta", icon: "🍉", asset: "melon_pult.png", cost: 300, health: 300, color: "#4b9d4e" },
         chomper: { name: "Carnívora", icon: "🪴", asset: "chomper.png", cost: 150, health: 300, color: "#8a4baf" },
         cherrybomb: { name: "Cereza", icon: "🍒", asset: "cherry_bomb.png", cost: 150, health: 300, color: "#c92a2a" }
     };
@@ -17,20 +25,22 @@ export class Plant {
         if (!filename) return null;
         if (!Plant.imageCache[filename]) {
             const img = new Image();
-            img.src = `assets/${filename}`;
+            img.src = new URL(`../assets/${filename}`, import.meta.url).href;
             Plant.imageCache[filename] = img;
         }
         return Plant.imageCache[filename];
     }
 
-    constructor(type, row, column, grid, upgrades = []) {
+    constructor(type, row, column, grid, upgrades = [], assets = null) {
         const definition = Plant.TYPES[type];
         if (!definition) throw new Error(`Tipo de planta desconocido: ${type}`);
         this.type = type;
         this.definition = definition;
         this.row = row;
+        this.lane = row;
         this.column = column;
         this.grid = grid;
+        this.assets = assets;
         this.health = definition.health * (type === "wallnut" && upgrades.includes("wallnut_health") ? 1.2 : 1);
         this.maxHealth = this.health;
         this.age = 0;
@@ -41,192 +51,190 @@ export class Plant {
         this.position = grid.center(row, column);
         this.x = this.position.x;
         this.y = this.position.y;
-
-        // Máquina de estados visuales y gestos
-        this.state = 'IDLE'; // 'IDLE', 'ALERT', 'CHARGING', 'SHOOTING', 'RECOIL'
+        this.state = "IDLE";
         this.stateTime = 0;
-        this.alertIntensity = 0; // Transición suave entre 0 (idle) y 1 (alerta)
-        this.recoilAnim = 0;     // Impulso de retroceso por disparo (0 a 1)
+        this.animationTime = 0;
+        this.alertIntensity = 0;
+        this.chargeProgress = 0;
+    }
 
-        // Precargar sprite
-        if (definition.asset) {
-            Plant.getImage(definition.asset);
+    setState(state) {
+        if (this.state !== state) {
+            this.state = state;
+            this.stateTime = 0;
         }
     }
 
     update(dt, game) {
         this.age += dt;
+        this.animationTime += dt;
         this.stateTime += dt;
 
-        // 1. Detección de carril para estados de alerta y anticipación
-        const isShooter = (this.type === "peashooter" || this.type === "snowpea" || this.type === "repeater");
-        let zombieInLane = false;
-        let nearestZombie = null;
-
-        if (game && game.zombies) {
-            const laneZombies = game.zombies.filter(z => 
-                z.row === this.row && 
-                z.x > this.x - 15 && 
-                !z.dead && 
-                z.health > 0
-            );
-            if (laneZombies.length > 0) {
-                zombieInLane = true;
-                laneZombies.sort((a, b) => a.x - b.x);
-                nearestZombie = laneZombies[0];
-            }
-        }
-
-        // Transición de alerta suave
+        const zombies = game?.zombies ?? [];
+        const zombieInLane = zombies.some((zombie) =>
+            (zombie.lane ?? zombie.row) === this.lane
+            && zombie.x >= this.x
+            && (zombie.hp ?? zombie.health ?? 0) > 0
+            && !zombie.dead,
+        );
         const targetAlert = zombieInLane ? 1 : 0;
         this.alertIntensity += (targetAlert - this.alertIntensity) * Math.min(1, dt * 6);
 
-        // Amortiguación del retroceso
-        if (this.recoilAnim > 0) {
-            this.recoilAnim = Math.max(0, this.recoilAnim - dt * 4.5);
+        if (this.type === "sunflower" || this.type === "sunshroom") {
+            this.cooldown += dt;
+            const productionInterval = this.type === "sunshroom" ? 20 : 24;
+            if (this.cooldown >= productionInterval) {
+                this.cooldown -= productionInterval;
+                game?.sunManager?.addSun(this.x, this.y - 20, false, 25);
+            }
+            this.setState(zombieInLane ? "ALERT" : "IDLE");
+        } else if (this.type === "chomper") {
+            this.cooldown = Math.max(0, this.cooldown - dt);
+            this.setState(this.cooldown > 0 ? "DIGESTING" : zombieInLane ? "ALERT" : "IDLE");
+        } else if (["peashooter", "gatlingpea", "puffshroom", "snowpea", "repeater", "cabbagepult", "cornpult", "melonpult"].includes(this.type)) {
+            const releaseDuration = 0.07;
+            const recoilDuration = 0.15;
+            const attackInterval = this.type === "gatlingpea" ? 2.2 : this.type === "repeater" ? 1.8 : 1.45;
+            const chargeDuration = 0.2;
+
+            if (zombieInLane) this.cooldown += dt;
+
+            if (this.state === "ATTACK_RELEASE") {
+                if (this.stateTime >= releaseDuration) this.setState("ATTACK_RECOIL");
+            } else if (this.state === "ATTACK_RECOIL") {
+                if (this.stateTime >= recoilDuration) {
+                    if (!zombieInLane) this.cooldown = 0;
+                    this.setState(zombieInLane ? "ALERT" : "IDLE");
+                }
+            } else if (!zombieInLane) {
+                this.cooldown = 0;
+                this.chargeProgress = 0;
+                this.setState("IDLE");
+            } else if (this.cooldown >= attackInterval) {
+                this.cooldown = 0;
+                this.chargeProgress = 1;
+                this.setState("ATTACK_RELEASE");
+                this.fireShot(game);
+            } else if (this.cooldown >= attackInterval - chargeDuration) {
+                this.chargeProgress = (this.cooldown - (attackInterval - chargeDuration)) / chargeDuration;
+                this.setState("ATTACK_CHARGING");
+            } else {
+                this.chargeProgress = 0;
+                this.setState("ALERT");
+            }
+        } else {
+            this.setState(zombieInLane ? "ALERT" : "IDLE");
         }
 
-        // 2. Comportamiento por tipo de planta
-        if (this.type === "sunflower") {
-            this.cooldown += dt;
-            if (this.cooldown >= 24) {
-                this.cooldown -= 24;
-                if (game && game.sunManager) {
-                    game.sunManager.addSun(this.x, this.y - 20, false);
-                }
-            }
-        } else if (isShooter) {
-            this.cooldown += dt;
-            const shootInterval = 1.45;
-            const chargeLeadTime = 0.22; // Inicia el gesto de cargar 0.22s antes de disparar
-
-            if (nearestZombie) {
-                if (this.cooldown >= shootInterval - chargeLeadTime && this.cooldown < shootInterval) {
-                    this.state = 'CHARGING';
-                } else if (this.recoilAnim > 0.1) {
-                    this.state = 'RECOIL';
-                } else {
-                    this.state = 'ALERT';
-                }
-
-                if (this.cooldown >= shootInterval) {
-                    this.cooldown = 0;
-                    this.state = 'SHOOTING';
-                    this.recoilAnim = 1.0;
-
-                    if (game && game.peas && game.PeaClass) {
-                        game.peas.push(new game.PeaClass(
-                            this.x + 22,
-                            this.y - 8,
-                            this.row,
-                            this.type === "snowpea",
-                            game.upgrades ? game.upgrades.includes("pea_damage") : false,
-                            game.upgrades ? game.upgrades.includes("slow_bonus") : false
-                        ));
-                    }
-                    if (game && game.sound) {
-                        game.sound.playShot(this.type === "snowpea");
-                    }
-                }
-            } else {
-                this.state = 'IDLE';
-            }
-        } else if (this.type === "potato" && !this.armed && this.age >= 8) {
+        if (this.type === "potato" && !this.armed && this.age >= 8) {
             this.armed = true;
         }
     }
 
+    fireShot(game) {
+        if (!game?.peas || !game.PeaClass) return;
+        const catapult = ["cabbagepult", "cornpult", "melonpult"].includes(this.type);
+        const target = catapult
+            ? game.zombies
+                .filter((zombie) => (zombie.lane ?? zombie.row) === this.lane && zombie.x >= this.x && !zombie.dead)
+                .sort((a, b) => a.x - b.x)[0]
+            : null;
+        const trajectory = {
+            worldIndex: game.level?.world_index ?? 0,
+            ...(this.type === "puffshroom" ? { maxDistance: 180 } : {}),
+            ...(catapult
+                ? { targetX: Math.max(this.x + 80, target?.x ?? this.x + 280), arcHeight: 110, type: this.type }
+                : {}),
+        };
+        const shotCount = this.type === "gatlingpea" ? 4 : this.type === "repeater" ? 2 : 1;
+        for (let shot = 0; shot < shotCount; shot += 1) {
+            game.peas.push(new game.PeaClass(
+                this.x + 22,
+                this.y - 8,
+                this.lane,
+                this.type === "snowpea",
+                game.upgrades?.includes("pea_damage") ?? false,
+                game.upgrades?.includes("slow_bonus") ?? false,
+                this.assets,
+                { ...trajectory, delaySeconds: shot * 0.12 },
+            ));
+        }
+        game.sound?.playShot(this.type === "snowpea");
+    }
+
     draw(context, time) {
         context.save();
+        const cellWidth = this.grid?.cellWidth ?? 80;
+        const cellHeight = this.grid?.cellHeight ?? 100;
+        const baseX = this.x;
+        const baseY = this.y + cellHeight / 2 - 10;
 
-        // 1. Sombra suave realista en el suelo
-        const shadowAlpha = 0.25;
-        context.fillStyle = `rgba(15, 30, 10, ${shadowAlpha})`;
+        context.fillStyle = "rgba(15, 30, 10, 0.25)";
         context.beginPath();
-        context.ellipse(this.x, this.y + 22, 28, 9, 0, 0, Math.PI * 2);
+        context.ellipse(baseX, baseY, cellWidth * 0.31, 8, 0, 0, Math.PI * 2);
         context.fill();
 
-        // 2. Cálculo de deformaciones y gestos naturales (Squash & Stretch)
-        let scaleX = 1.0;
-        let scaleY = 1.0;
+        let scaleX = 1;
+        let scaleY = 1;
         let rotation = 0;
-        let offsetY = 0;
 
-        if (this.type === "sunflower") {
-            // Respiración rítmica y alegre
+        if (this.type === "sunflower" || this.type === "sunshroom") {
             const breathe = Math.sin(time / 280 + this.column);
-            scaleY = 1.0 + breathe * 0.05;
-            scaleX = 1.0 - breathe * 0.03;
-            rotation = Math.sin(time / 450 + this.row) * 0.05;
+            scaleY = 1 + breathe * 0.05;
+            scaleX = 1 - breathe * 0.03;
+            rotation = Math.sin(time / 450 + this.row) * (Math.PI / 180);
         } else if (this.type === "wallnut") {
-            // Balanceo pesado y lento
             const heavyBob = Math.sin(time / 500 + this.column);
-            scaleY = 1.0 + heavyBob * 0.03;
-            scaleX = 1.0 - heavyBob * 0.02;
-            rotation = Math.sin(time / 700) * 0.02;
+            scaleY = 1 + heavyBob * 0.03;
+            scaleX = 1 - heavyBob * 0.02;
+            rotation = Math.sin(time / 700) * (Math.PI / 180);
         } else {
-            // Plantas atacantes (Lanzaguisantes / Hielo / etc)
-            const idleWave = Math.sin(time / 320 + this.column) * 0.03;
-            const idleBob = Math.sin(time / 260 + this.column) * 1.5;
-
-            // Alerta: inclinación hacia el frente y temblor sutil de anticipación
-            const alertTilt = this.alertIntensity * 0.09;
-            const alertTremble = this.alertIntensity * Math.sin(time / 50) * 0.02;
-
-            // Gesto de Carga (Anticipación): cabeza hacia atrás, cuerpo inflado
-            let chargeStretchX = 0;
-            let chargeStretchY = 0;
-            let chargeTilt = 0;
-
-            if (this.state === 'CHARGING') {
-                const chargePhase = Math.sin(this.stateTime * 15);
-                chargeStretchX = 0.12;  // Se infla
-                chargeStretchY = -0.06; // Se agacha ligeramente
-                chargeTilt = -0.08;     // Se inclina hacia atrás tomando impulso
+            const breathing = Math.sin(time / 260 + this.column);
+            scaleY = 1 + breathing * 0.025;
+            scaleX = 1 - breathing * 0.015;
+            rotation = Math.sin(time / 420 + this.row) * (Math.PI / 180);
+            const alertMotion = this.alertIntensity;
+            rotation += alertMotion * ((4 * Math.PI / 180) + Math.sin(time / 42) * 0.012);
+            scaleX += alertMotion * 0.015;
+            scaleY -= alertMotion * 0.01;
+            if (this.state === "ATTACK_CHARGING") {
+                const charge = Math.max(0, Math.min(1, this.chargeProgress));
+                scaleX = 1 + 0.12 * charge;
+                scaleY = 1 - 0.09 * charge;
+                rotation = -0.04 * charge;
+            } else if (this.state === "ATTACK_RELEASE") {
+                const release = Math.max(0, Math.min(1, this.stateTime / 0.07));
+                scaleX = 1.22 - 0.14 * release;
+                scaleY = 0.84 + 0.13 * release;
+                rotation = 0.12 * (1 - release);
+            } else if (this.state === "ATTACK_RECOIL") {
+                const rebound = Math.cos(this.stateTime * 42) * Math.exp(-this.stateTime * 11);
+                scaleX = 1 + 0.1 * rebound;
+                scaleY = 1 - 0.08 * rebound;
+                rotation = 0.05 * rebound;
             }
-
-            // Gesto de Disparo y Retroceso (Expulsión violenta y recuperación)
-            let recoilShiftX = 0;
-            if (this.recoilAnim > 0) {
-                // Impulso hacia atrás luego del disparo con recuperación amortiguada
-                recoilShiftX = -Math.sin(this.recoilAnim * Math.PI) * 10;
-                scaleX = 1.0 + Math.sin(this.recoilAnim * Math.PI) * 0.18;
-                scaleY = 1.0 - Math.sin(this.recoilAnim * Math.PI) * 0.12;
-            }
-
-            offsetY = idleBob;
-            rotation = idleWave + alertTilt + alertTremble + chargeTilt;
-            scaleX += chargeStretchX;
-            scaleY += chargeStretchY;
-            this.currentRecoilShiftX = recoilShiftX;
         }
 
-        // Anclar transformaciones a la base del tallo en el suelo
-        const baseX = this.x + (this.currentRecoilShiftX || 0);
-        const baseY = this.y + 24;
-
-        context.translate(baseX, baseY + offsetY);
+        context.translate(baseX, baseY);
         context.rotate(rotation);
         context.scale(scaleX, scaleY);
 
-        // 3. Renderizado del Sprite o Fallback
-        const sprite = this.definition.asset ? Plant.getImage(this.definition.asset) : null;
+        const normalSprite = this.definition.asset
+            ? this.assets?.get(this.definition.asset) ?? (this.assets ? null : Plant.getImage(this.definition.asset))
+            : null;
+        const poseSprite = this.type === "peashooter"
+            && ["ATTACK_CHARGING", "ATTACK_RELEASE"].includes(this.state)
+            ? this.assets?.get("peashooter_shoot.png")
+            : null;
+        const sprite = poseSprite ?? normalSprite;
         const renderWidth = 68;
         const renderHeight = 68;
 
         if (sprite && sprite.complete && sprite.naturalWidth > 0) {
             context.globalAlpha = (this.type === "potato" && !this.armed) ? 0.65 : 1.0;
-            // Dibujar la imagen apoyada sobre la base
-            context.drawImage(
-                sprite,
-                -renderWidth / 2,
-                -renderHeight,
-                renderWidth,
-                renderHeight
-            );
+            context.drawImage(sprite, -renderWidth / 2, -renderHeight, renderWidth, renderHeight);
             context.globalAlpha = 1.0;
         } else {
-            // Fallback con ícono emoji centrado si el asset está cargando
             context.font = "38px system-ui, sans-serif";
             context.textAlign = "center";
             context.textBaseline = "middle";
@@ -235,7 +243,14 @@ export class Plant {
             context.globalAlpha = 1.0;
         }
 
-        // 4. Barra de vida si ha recibido daño
+        if (this.state === "ATTACK_CHARGING" && this.type === "peashooter") {
+            const cheekSize = 4 + this.chargeProgress * 3;
+            context.fillStyle = "#82cf55";
+            context.beginPath();
+            context.ellipse(20, -48, cheekSize, cheekSize * 0.8, 0, 0, Math.PI * 2);
+            context.fill();
+        }
+
         if (this.health < this.maxHealth * 0.75) {
             const barWidth = 36;
             context.fillStyle = "#512f26";
