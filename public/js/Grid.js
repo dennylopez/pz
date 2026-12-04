@@ -1,9 +1,9 @@
 export const LAWN_BOUNDS = Object.freeze({
-    0: Object.freeze({ left: 180, top: 95, width: 610, height: 395, rows: 5, roofSlope: 0 }),
-    1: Object.freeze({ left: 180, top: 95, width: 610, height: 395, rows: 5, roofSlope: 0 }),
-    2: Object.freeze({ left: 180, top: 75, width: 610, height: 420, rows: 6, roofSlope: 0 }),
-    3: Object.freeze({ left: 180, top: 95, width: 610, height: 395, rows: 5, roofSlope: 0 }),
-    4: Object.freeze({ left: 180, top: 95, width: 610, height: 395, rows: 5, roofSlope: -32 }),
+    0: Object.freeze({ left: 185, top: 118, width: 600, height: 350, rows: 5, roofSlope: 0 }),
+    1: Object.freeze({ left: 185, top: 118, width: 600, height: 350, rows: 5, roofSlope: 0 }),
+    2: Object.freeze({ left: 185, top: 118, width: 600, height: 350, rows: 6, roofSlope: 0 }),
+    3: Object.freeze({ left: 185, top: 118, width: 600, height: 350, rows: 5, roofSlope: 0 }),
+    4: Object.freeze({ left: 185, top: 118, width: 600, height: 350, rows: 5, roofSlope: -32 }),
 });
 
 export class Grid {

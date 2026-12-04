@@ -6,7 +6,7 @@ export class LawnMower {
         this.charges = charges;
         this.golden = charges > 1;
         this.x = grid.left - 30;
-        this.y = grid.rowGroundY(row, this.x) - 6;
+        this.y = grid.rowCenterY(row, this.x);
         this.active = false;
         this.used = false;
         this.speed = 470;
@@ -24,7 +24,7 @@ export class LawnMower {
     update(dt, zombies, sound, onKill, particles) {
         if (!this.active) return;
         this.x += this.speed * dt;
-        this.y = this.grid.rowGroundY(this.row, this.x) - 6;
+        this.y = this.grid.rowCenterY(this.row, this.x);
         this.smokeTimer -= dt;
         if (this.smokeTimer <= 0) {
             particles?.burst(this.x - 16, this.y - 6, "#898d88", 2);

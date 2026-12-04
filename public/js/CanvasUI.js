@@ -16,15 +16,25 @@ export class CanvasUI {
     }
 
     button(context, label, x, y, width, height, action, selected = false, disabled = false) {
-        context.fillStyle = disabled ? "#726e5e" : selected ? "#c39a43" : "#755438";
-        context.fillRect(x, y, width, height);
-        context.fillStyle = disabled ? "#bbb49d" : "#f6edcf";
-        context.fillRect(x + 2, y + 2, width - 4, height - 4);
+        const pointer = this.game.pointerPosition;
+        const hovered = !disabled && pointer.x >= x && pointer.x <= x + width
+            && pointer.y >= y && pointer.y <= y + height;
+        const pressed = hovered && performance.now() < this.game.uiPressedUntil;
+        const offset = pressed ? 2 : hovered ? -2 : 0;
+        context.fillStyle = disabled ? "#726e5e" : "#493522";
+        context.fillRect(x, y + 4, width, height - 2);
+        context.fillStyle = disabled ? "#bbb49d" : selected ? "#e1bc64" : hovered ? "#b88b4a" : "#987044";
+        context.fillRect(x, y + offset, width, height - 4);
+        context.fillStyle = disabled ? "#77715e" : selected ? "#f5e1a3" : "#f6edcf";
+        context.fillRect(x + 3, y + offset + 3, width - 6, height - 10);
+        context.strokeStyle = hovered ? "#fff0bc" : "#6f5131";
+        context.lineWidth = hovered ? 2 : 1;
+        context.strokeRect(x + 1, y + offset + 1, width - 2, height - 6);
         context.fillStyle = disabled ? "#77715e" : "#493b27";
         context.textAlign = "center";
         context.textBaseline = "middle";
-        context.font = "bold 15px system-ui";
-        context.fillText(label, x + width / 2, y + height / 2);
+        context.font = `bold ${width < 90 ? 11 : 15}px system-ui`;
+        context.fillText(label, x + width / 2, y + height / 2 + offset, width - 12);
         if (!disabled) this.areas.push({ x, y, width, height, action });
     }
 
@@ -51,6 +61,9 @@ export class CanvasUI {
         else if (this.game.state === "map") this.drawMap(context);
         else if (this.game.state === "seeds") this.drawSeeds(context);
         else if (this.game.state === "options") this.drawOptions(context);
+        else if (this.game.state === "garden") this.drawGarden(context);
+        else if (this.game.state === "tree") this.drawTree(context);
+        else if (this.game.state === "shop") this.drawShop(context);
         else if (this.game.state === "paused") this.drawPause(context);
         else if (this.game.state === "won") this.drawResult(context, true);
         else if (this.game.state === "lost") this.drawResult(context, false);
@@ -99,8 +112,8 @@ export class CanvasUI {
         context.fillStyle = "#315b36";
         context.textAlign = "center";
         context.textBaseline = "middle";
-        context.font = "bold 36px system-ui";
-        context.fillText("RAÍCES DEL ALBA", 438, 116);
+        context.font = "bold 36px Georgia, serif";
+        context.fillText("Raíces del Alba", 438, 116);
         context.fillStyle = "#6b5638";
         context.font = "16px system-ui";
         context.fillText("Cuida el jardín. Mantén la vida en cada senda.", 400, 151);
@@ -146,11 +159,12 @@ export class CanvasUI {
             const level = worldLevels[index];
             const column = (index - start) % 5;
             const row = Math.floor((index - start) / 5);
-            const x = 154 + column * 102;
+            const x = 151 + column * 103;
             const y = 198 + row * 42;
             const locked = level > (this.game.progress?.current_level ?? 1);
             const stars = completed.get(level) ?? 0;
-            this.button(context, locked ? "🔒" : `${level}${stars ? `  ★${stars}` : ""}`, x, y, 82, 34, `select-level:${level}`, level === (this.game.progress?.current_level ?? 1), locked);
+            this.button(context, locked ? "" : `${level}${stars ? `  ★${stars}` : ""}`, x, y, 88, 34, `select-level:${level}`, level === (this.game.progress?.current_level ?? 1), locked);
+            if (locked) this.drawLock(context, x + 44, y + 17);
         }
         this.button(context, "‹", 315, 390, 40, 34, `page:${Math.max(0, this.game.mapPage - 1)}`, false, this.game.mapPage === 0);
         context.fillStyle = "#493b27";
@@ -184,7 +198,7 @@ export class CanvasUI {
             context.fillStyle = "#493b27";
             context.textAlign = "left";
             context.font = "bold 12px system-ui";
-            context.fillText(definition.name, x + 51, y + 26);
+            context.fillText(this.fitText(context, definition.name, 64), x + 51, y + 26, 64);
             context.font = "12px system-ui";
             context.fillText(`☀ ${definition.cost}`, x + 51, y + 48);
             if (selected) {
@@ -196,7 +210,7 @@ export class CanvasUI {
         context.textAlign = "center";
         context.fillStyle = "#493b27";
         context.font = "12px system-ui";
-        context.fillText(`${this.game.seedSelection.length} / ${this.game.seedSlotLimit ?? 8} seleccionadas`, 400, 357);
+        context.fillText(`${this.game.seedSelection.length}/8 espacios`, 400, 357);
         this.button(context, "¡A jugar!", 495, 385, 175, 42, "start-level", true, this.game.seedSelection.length === 0);
     }
 
@@ -249,6 +263,186 @@ export class CanvasUI {
         });
     }
 
+    drawScreenPanel(context, title, subtitle) {
+        this.drawBackdrop(context);
+        context.fillStyle = "#493927";
+        context.fillRect(40, 20, 720, 460);
+        context.fillStyle = "#d7c294";
+        context.fillRect(46, 26, 708, 448);
+        context.strokeStyle = "#f3dfaa";
+        context.lineWidth = 3;
+        context.strokeRect(48, 28, 704, 444);
+        context.fillStyle = "#315b36";
+        context.textAlign = "center";
+        context.textBaseline = "middle";
+        context.font = "bold 27px Georgia, serif";
+        context.fillText(title, 400, 58);
+        context.fillStyle = "#65543a";
+        context.font = "13px system-ui";
+        context.fillText(subtitle, 400, 83);
+        this.button(context, "Volver", 96, 432, 112, 36, "back-panel");
+    }
+
+    drawPanelState(context) {
+        if (this.game.panelLoading) {
+            context.fillStyle = "#493b27";
+            context.textAlign = "center";
+            context.font = "bold 17px system-ui";
+            context.fillText("Cargando datos del jardín…", 400, 255);
+            return false;
+        }
+        if (this.game.panelError) {
+            context.fillStyle = "#8b3028";
+            context.textAlign = "center";
+            context.font = "bold 15px system-ui";
+            context.fillText(this.fitText(context, this.game.panelError, 620), 400, 255);
+            return false;
+        }
+        return Boolean(this.game.panelData);
+    }
+
+    drawGarden(context) {
+        this.drawScreenPanel(context, "Jardín Zen", "Cuida los brotes y recoge las monedas que acumulan.");
+        if (!this.drawPanelState(context)) return;
+        const pots = this.game.panelData;
+        pots.forEach((pot, index) => {
+            const column = index % 3;
+            const row = Math.floor(index / 3);
+            const x = 64 + column * 224;
+            const y = 108 + row * 155;
+            context.fillStyle = "#755438";
+            context.fillRect(x, y, 210, 142);
+            context.fillStyle = "#fff4d8";
+            context.fillRect(x + 3, y + 3, 204, 136);
+            context.fillStyle = "#493b27";
+            context.textAlign = "left";
+            context.font = "bold 15px system-ui";
+            context.fillText(`Maceta ${pot.slot_id}`, x + 12, y + 22);
+            context.font = "25px system-ui";
+            context.textAlign = "center";
+            context.fillText(pot.plant_key ? "🌱" : "🪴", x + 105, y + 51);
+            context.fillStyle = "#65543a";
+            context.font = "11px system-ui";
+            if (pot.plant_key) {
+                context.fillText(`Agua ${pot.water} · Abono ${pot.fertilizer}`, x + 105, y + 74);
+                context.fillText(`Felicidad ${pot.happiness}% · ${pot.passive_coins} monedas`, x + 105, y + 89);
+                const actions = [
+                    ["Agua", "water", false],
+                    ["Abono", "fertilize", false],
+                    ["Cosecha", "harvest", Number(pot.happiness) < 50],
+                ];
+                actions.forEach(([label, action, disabled], actionIndex) => {
+                    this.button(context, label, x + 9 + actionIndex * 65, y + 101, 61, 30,
+                        `garden:${pot.slot_id}:${action}`, false, disabled);
+                });
+            } else {
+                const coins = Number(this.game.player?.player?.coins ?? 0);
+                context.fillText("Vacía · plantar cuesta 10 monedas", x + 105, y + 79);
+                this.button(context, "Plantar", x + 65, y + 96, 80, 31,
+                    `garden:${pot.slot_id}:plant`, false, coins < 10);
+            }
+        });
+    }
+
+    drawTree(context) {
+        this.drawScreenPanel(context, "Árbol Sabio", "Aliméntalo con abono para revelar sus mejoras permanentes.");
+        if (!this.drawPanelState(context)) return;
+        const tree = this.game.panelData;
+        const sprite = this.game.assets?.get("tree_of_wisdom.png");
+        if (sprite?.width > 0) context.drawImage(sprite, 100, 122, 200, 230);
+        else {
+            context.fillStyle = "#65834a";
+            context.beginPath();
+            context.arc(200, 220, 76, 0, Math.PI * 2);
+            context.fill();
+        }
+        context.fillStyle = "#493b27";
+        context.textAlign = "left";
+        context.font = "bold 19px system-ui";
+        context.fillText(`Altura: ${tree.height} m`, 360, 139);
+        context.font = "14px system-ui";
+        context.fillText(`Abono disponible: ${tree.fertilizer_available}`, 360, 170);
+        context.fillStyle = "#8a754f";
+        context.fillRect(360, 188, 340, 16);
+        context.fillStyle = "#6e974b";
+        context.fillRect(360, 188, 340 * Math.min(1, Number(tree.height) / 100), 16);
+        context.font = "bold 14px system-ui";
+        context.fillText("Mejoras desbloqueadas", 360, 237);
+        const names = Object.values(tree.upgrades ?? {})
+            .map((key) => tree.upgrade_names?.[key])
+            .filter(Boolean);
+        context.font = "13px system-ui";
+        if (names.length) {
+            names.forEach((name, index) => context.fillText(`• ${name}`, 366, 264 + index * 25, 324));
+        } else {
+            context.fillText("Todavía no hay mejoras.", 366, 264);
+        }
+        if (tree.next_upgrade_at) {
+            context.fillText(`Próxima mejora: ${tree.next_upgrade_at} m`, 360, 374);
+        } else {
+            context.fillText("El árbol alcanzó su máximo crecimiento.", 360, 374);
+        }
+        this.button(context, "Dar abono", 472, 390, 150, 34, "tree:feed", false,
+            Number(tree.fertilizer_available) < 1 || Number(tree.height) >= 100);
+    }
+
+    drawShop(context) {
+        this.drawScreenPanel(context, "Tienda del Jardín", "Monedas disponibles: " + Number(this.game.panelData?.coins ?? 0));
+        if (!this.drawPanelState(context)) return;
+        const shop = this.game.panelData;
+        const inventory = new Map((shop.inventory ?? []).map((item) => [item.item_key, Number(item.quantity)]));
+        Object.entries(shop.items ?? {}).forEach(([key, item], index) => {
+            const column = index % 2;
+            const row = Math.floor(index / 2);
+            const x = 68 + column * 336;
+            const y = 104 + row * 40;
+            context.fillStyle = "#fff4d8";
+            context.fillRect(x, y, 326, 36);
+            context.strokeStyle = "#9c7951";
+            context.lineWidth = 1;
+            context.strokeRect(x, y, 326, 36);
+            context.fillStyle = "#493b27";
+            context.textAlign = "left";
+            context.font = "bold 11px system-ui";
+            context.fillText(this.fitText(context, item.name, 208), x + 8, y + 13);
+            context.font = "10px system-ui";
+            const quantity = Number(inventory.get(key) ?? 0);
+            context.fillText(quantity > 0
+                ? `${item.price} monedas · tienes ${quantity}`
+                : `${item.price} monedas`, x + 8, y + 27);
+            const owned = item.plant && Number(inventory.get(`plant_${item.plant}`) ?? 0) > 0;
+            const disabled = owned || Number(shop.coins) < Number(item.price);
+            this.button(context, owned ? "Listo" : "Comprar", x + 236, y + 3, 82, 30,
+                `shop:buy:${key}`, false, disabled);
+        });
+    }
+
+    fitText(context, value, maxWidth) {
+        const text = String(value ?? "");
+        if (context.measureText(text).width <= maxWidth) return text;
+        let shortened = text;
+        while (shortened.length > 1 && context.measureText(`${shortened}…`).width > maxWidth) {
+            shortened = shortened.slice(0, -1);
+        }
+        return `${shortened}…`;
+    }
+
+    drawLock(context, x, y) {
+        context.save();
+        context.strokeStyle = "#43351f";
+        context.lineWidth = 4;
+        context.beginPath();
+        context.arc(x, y - 2, 8, Math.PI, 0);
+        context.stroke();
+        context.fillStyle = "#6d5632";
+        context.fillRect(x - 11, y - 2, 22, 16);
+        context.fillStyle = "#e7d5a5";
+        context.beginPath();
+        context.arc(x, y + 5, 2, 0, Math.PI * 2);
+        context.fill();
+        context.restore();
+    }
+
     drawResult(context, won) {
         this.panel(context, won ? "Jardín protegido" : "El jardín necesita ayuda");
         context.fillStyle = "#b18435";
@@ -269,11 +463,15 @@ export class CanvasUI {
     drawHud(context) {
         const game = this.game;
         this.areas = [];
+        const seeds = game.plantKeys.slice(0, game.seedSlotLimit ?? 8);
+        const cardsStart = 94;
+        const shovelX = cardsStart + seeds.length * 64;
+        const trayRight = shovelX + 48 + 8;
         context.fillStyle = "rgb(55 38 25 / 94%)";
-        context.fillRect(9, 8, 660, 78);
+        context.fillRect(8, 8, trayRight - 8, 78);
         context.strokeStyle = "#c39b52";
         context.lineWidth = 2;
-        context.strokeRect(11, 10, 656, 74);
+        context.strokeRect(10, 10, trayRight - 12, 74);
         context.fillStyle = "#f3e7c7";
         context.fillRect(17, 15, 72, 64);
         context.fillStyle = "#a87427";
@@ -284,9 +482,8 @@ export class CanvasUI {
         context.fillStyle = "#3e3423";
         context.font = "bold 19px system-ui";
         context.fillText(String(game.suns), 53, 64);
-        const seeds = game.plantKeys.slice(0, game.seedSlotLimit ?? 8);
         seeds.forEach((key, index) => {
-            const x = 94 + index * 64;
+            const x = cardsStart + index * 64;
             const definition = Plant.TYPES[key];
             const cooldown = game.seedCooldowns.get(key) ?? 0;
             const affordable = game.suns >= definition.cost;
@@ -294,23 +491,27 @@ export class CanvasUI {
             context.fillStyle = selected ? "#e1bc64" : "#eee3c5";
             context.fillRect(x, 15, 60, 64);
             const sprite = game.assets?.get(definition.asset);
-            if (sprite?.width > 0) context.drawImage(sprite, x + 14, 18, 32, 32);
+            if (sprite?.width > 0) context.drawImage(sprite, x + 15, 17, 30, 30);
             else {
                 context.fillStyle = "#62844a";
-                context.font = "26px system-ui";
-                context.fillText(definition.icon, x + 30, 34);
+                context.font = "25px system-ui";
+                context.fillText(definition.icon, x + 30, 33);
             }
-            context.fillStyle = "#443724";
-            context.font = "bold 12px system-ui";
-            context.fillText(String(definition.cost), x + 30, 67);
             if (!affordable) {
                 context.fillStyle = "rgb(22 24 22 / 48%)";
                 context.fillRect(x, 15, 60, 64);
             }
             if (cooldown > 0) {
                 context.fillStyle = "rgb(37 42 39 / 62%)";
-                context.fillRect(x, 15, 60, 64 * Math.min(1, cooldown / (5 * game.seedCooldownMultiplier)));
+                const cooldownHeight = 64 * Math.min(1, cooldown / (5 * game.seedCooldownMultiplier));
+                context.fillRect(x, 79 - cooldownHeight, 60, cooldownHeight);
             }
+            context.fillStyle = !affordable || cooldown > 0 ? "#fff0bc" : "#443724";
+            context.textAlign = "center";
+            context.font = "bold 9px system-ui";
+            context.fillText(this.fitText(context, definition.name, 54), x + 30, 53);
+            context.font = "bold 12px system-ui";
+            context.fillText(String(definition.cost), x + 30, 69);
             if (selected) {
                 context.strokeStyle = "#e5bd51";
                 context.lineWidth = 3;
@@ -318,7 +519,6 @@ export class CanvasUI {
             }
             this.areas.push({ x, y: 15, width: 60, height: 64, action: `plant:${key}` });
         });
-        const shovelX = 94 + seeds.length * 64;
         context.fillStyle = game.selectedPlant === "shovel" ? "#e1bc64" : "#eee3c5";
         context.fillRect(shovelX, 15, 48, 64);
         context.save();
@@ -350,25 +550,25 @@ export class CanvasUI {
         const waveProgress = waves.length
             ? Math.min(1, (game.waveIndex + (current ? game.waveSpawned / current.count : 1)) / waves.length)
             : 0;
-        context.fillStyle = "rgb(48 37 25 / 86%)";
-        context.fillRect(554, 449, 235, 43);
+        context.fillStyle = "rgb(48 37 25 / 92%)";
+        context.fillRect(554, 469, 235, 27);
         context.fillStyle = "#f2e6c6";
         context.textAlign = "right";
-        context.font = "bold 13px system-ui";
-        context.fillText(`Nivel ${game.level?.id ?? 1} · Oleada ${currentWave}/${waves.length}`, 779, 460);
+        context.font = "bold 11px system-ui";
+        context.fillText(`Nivel ${game.level?.id ?? 1} · Oleada ${currentWave}/${waves.length}`, 779, 478);
         context.fillStyle = "#61452c";
-        context.fillRect(573, 469, 204, 11);
+        context.fillRect(573, 486, 204, 6);
         context.fillStyle = "#97ad58";
-        context.fillRect(573, 469, 204 * waveProgress, 11);
+        context.fillRect(573, 486, 204 * waveProgress, 6);
         context.fillStyle = "#d0bb82";
         context.beginPath();
         const headX = 573 + 204 * waveProgress;
-        context.arc(headX, 474, 10, 0, Math.PI * 2);
+        context.arc(headX, 489, 6, 0, Math.PI * 2);
         context.fill();
         context.fillStyle = "#352c22";
         context.beginPath();
-        context.arc(headX - 3, 472, 1.5, 0, Math.PI * 2);
-        context.arc(headX + 3, 472, 1.5, 0, Math.PI * 2);
+        context.arc(headX - 2, 488, 1, 0, Math.PI * 2);
+        context.arc(headX + 2, 488, 1, 0, Math.PI * 2);
         context.fill();
         if (waves.length > 4) {
             const flags = Math.min(4, Math.floor(waves.length / 5));
@@ -376,7 +576,7 @@ export class CanvasUI {
             context.font = "12px system-ui";
             context.textAlign = "center";
             for (let index = 0; index < flags; index += 1) {
-                context.fillText("⚑", 769 - index * 16, 486);
+                context.fillText("⚑", 769 - index * 16, 494);
             }
         }
         if (game.reward) {

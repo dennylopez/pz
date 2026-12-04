@@ -1,20 +1,17 @@
-import { Game } from "./Game.js";
+import { Game } from "./Game.js?v=4";
 import { SoundManager } from "./SoundManager.js?v=2";
 import { AssetLoader } from "./AssetLoader.js";
 
 const API_BASE = window.location.pathname.replace(/\/index\.php$/, "").replace(/\/$/, "");
 const apiUrl = (endpoint) => `${API_BASE || "."}/${endpoint.replace(/^\/+/, "")}`;
 const canvas = document.querySelector("#game-canvas");
+if (!(canvas instanceof HTMLCanvasElement)) throw new Error("No se encontró el canvas de la partida.");
 const statusMessage = document.querySelector("#game-status");
-const dialog = document.querySelector("#panel-dialog");
-const panelTitle = document.querySelector("#panel-title");
-const panelContent = document.querySelector("#panel-content");
 const toast = document.querySelector("#toast");
 const sound = new SoundManager();
 let game;
 let currentLevel = 1;
 let campaignComplete = false;
-let resumeAfterDialog = false;
 let toastTimer;
 let playerData;
 let treeData;
@@ -44,14 +41,15 @@ function post(endpoint, data) {
 }
 
 function showToast(message) {
-    toast.textContent = message;
-    toast.classList.add("visible");
+    toast?.replaceChildren(message);
+    toast?.classList.add("visible");
+    if (!toast) return;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toast.classList.remove("visible"), 2800);
 }
 
 function setStatus(message) {
-    statusMessage.textContent = message;
+    statusMessage?.replaceChildren(message);
 }
 
 function updateResources(suns) {
@@ -73,6 +71,7 @@ async function startLevel(levelNumber) {
         progressData = levelData.progress;
         preparedLevel = levelData;
         game.showSeedSelection(levelData.level, levelData.progress, player, tree);
+        setStatus(`Nivel ${levelData.level.id} listo. Elige hasta 8 semillas.`);
         if (levelData.progress.campaign_complete) {
             setStatus("¡Has completado los 400 niveles! Puedes volver a jugar el último.");
         }
@@ -130,150 +129,60 @@ async function finishLevel(won, score) {
     }
 }
 
-function updateLevelPanel(kind, data) {
-    panelContent.replaceChildren();
-    if (kind === "garden") {
-        const copy = document.createElement("p");
-        copy.className = "dialog-copy";
-        copy.textContent = "Planta brotes y riégalos para acumular monedas pasivas: 1 moneda cada 5 minutos por maceta.";
-        panelContent.append(copy);
-        const grid = document.createElement("div");
-        grid.className = "garden-grid";
-        for (const pot of data) {
-            const card = document.createElement("article");
-            card.className = "garden-pot";
-            const sprout = document.createElement("span");
-            sprout.className = "sprout";
-            sprout.textContent = pot.plant_key ? "🌱" : "🪴";
-            const title = document.createElement("strong");
-            title.textContent = `Maceta ${pot.slot_id}`;
-            const details = document.createElement("small");
-            details.textContent = pot.plant_key
-                ? `Agua ${pot.water} · Felicidad ${pot.happiness}% · ${pot.passive_coins} monedas acumuladas`
-                : "Vacía · plantar cuesta 10 monedas";
-            card.append(sprout, title, details);
-            if (pot.plant_key) {
-                addActionButton(card, "💧 Regar", () => gardenAction(pot.slot_id, "water"));
-                addActionButton(card, "🌿 Abonar", () => gardenAction(pot.slot_id, "fertilize"));
-                const harvest = addActionButton(card, "🪙 Cosechar", () => gardenAction(pot.slot_id, "harvest"));
-                harvest.disabled = Number(pot.happiness) < 50;
-            } else {
-                addActionButton(card, "🌱 Plantar", () => gardenAction(pot.slot_id, "plant"));
-            }
-            grid.append(card);
-        }
-        panelContent.append(grid);
-        return;
-    }
-    if (kind === "tree") {
-        const card = document.createElement("article");
-        card.className = "tree-card";
-        const height = document.createElement("img");
-        height.className = "tree-height";
-        height.src = assets.getSource("tree_of_wisdom.png")?.src ?? "";
-        height.alt = "Árbol de la Sabiduría";
-        const title = document.createElement("strong");
-        title.textContent = `El Árbol Sabio mide ${data.height} metros`;
-        const description = document.createElement("p");
-        const unlocked = data.upgrades.map((key) => data.upgrade_names[key]);
-        description.textContent = unlocked.length ? `Mejoras: ${unlocked.join(" · ")}` : "Usa abono de la tienda para hacerlo crecer y desbloquear mejoras permanentes.";
-        card.append(height, title, description);
-        const feed = addActionButton(
-            card,
-            data.fertilizer_available > 0 ? `🌿 Dar abono (${data.fertilizer_available})` : "Sin abono · compra en tienda",
-            feedTree,
-        );
-        feed.disabled = data.height >= 12 || data.fertilizer_available < 1;
-        if (data.next_upgrade_at) {
-            const next = document.createElement("small");
-            next.textContent = `Próxima mejora: ${data.next_upgrade_at} metros`;
-            card.append(next);
-        }
-        panelContent.append(card);
-        return;
-    }
-
-    const description = document.createElement("p");
-    description.className = "dialog-copy";
-    description.textContent = `Monedas disponibles: ${data.coins}. Compra semillas y suministros para tu jardín.`;
-    const list = document.createElement("div");
-    list.className = "shop-list";
-    for (const [key, item] of Object.entries(data.items)) {
-        const row = document.createElement("article");
-        row.className = "shop-item";
-        const info = document.createElement("div");
-        const name = document.createElement("strong");
-        name.textContent = item.name;
-        const price = document.createElement("small");
-        price.textContent = `${item.price} monedas`;
-        info.append(name, price);
-        const buy = addActionButton(row, "Comprar", () => buyItem(key));
-        buy.setAttribute("aria-label", `Comprar ${item.name} por ${item.price} monedas`);
-        buy.disabled = data.coins < item.price;
-        row.prepend(info);
-        list.append(row);
-    }
-    panelContent.append(description, list);
-}
-
-function addActionButton(parent, label, action) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = label;
-    button.addEventListener("click", action);
-    parent.append(button);
-    return button;
-}
-
-async function openPanel(kind) {
-    const titles = { garden: "Jardín Zen", tree: "Árbol Sabio", shop: "Tienda del Jardín" };
-    resumeAfterDialog = game.state === "playing";
-    if (resumeAfterDialog) game.togglePause();
-    panelTitle.textContent = titles[kind];
-    panelContent.textContent = "Cargando...";
-    dialog.showModal();
+async function loadCanvasScreen(kind) {
+    const endpoints = { garden: "api/zen", tree: "api/tree", shop: "api/shop" };
+    game.panelLoading = true;
+    game.panelError = "";
     try {
-        const endpoint = kind === "garden" ? "api/zen" : kind === "tree" ? "api/tree" : "api/shop";
-        updateLevelPanel(kind, await request(endpoint));
+        game.panelData = await request(endpoints[kind]);
     } catch (error) {
-        panelContent.textContent = error instanceof Error ? error.message : "No se pudo cargar el sistema.";
+        game.panelError = error instanceof Error ? error.message : "No se pudo cargar el sistema.";
+        showToast(game.panelError);
+    } finally {
+        game.panelLoading = false;
     }
 }
 
-async function gardenAction(slot, action) {
+async function updateCanvasPanel(operation, successMessage, errorMessage) {
+    if (game.panelLoading) return;
+    game.panelLoading = true;
+    game.panelError = "";
     try {
-        const state = await post("api/zen", { slot, action });
-        updateLevelPanel("garden", state);
+        game.panelData = await operation();
         playerData = await request("api/player");
         game.player = playerData;
-        showToast(action === "harvest" ? "Cosecha lista: +40 monedas." : "El brote está más feliz.");
+        if (game.state === "tree") treeData = game.panelData;
+        showToast(successMessage);
     } catch (error) {
-        showToast(error instanceof Error ? error.message : "No se pudo cuidar el brote.");
+        game.panelError = error instanceof Error ? error.message : errorMessage;
+        showToast(game.panelError || errorMessage);
+    } finally {
+        game.panelLoading = false;
     }
 }
 
-async function feedTree() {
-    try {
-        const tree = await post("api/tree", { action: "feed" });
-        updateLevelPanel("tree", tree);
-        playerData = await request("api/player");
-        game.player = playerData;
-        showToast("El Árbol Sabio ha crecido.");
-    } catch (error) {
-        showToast(error instanceof Error ? error.message : "No se pudo alimentar al árbol.");
-    }
+function gardenAction(slot, action) {
+    return updateCanvasPanel(
+        () => post("api/zen", { slot, action }),
+        action === "harvest" ? "Cosecha lista: +40 monedas." : "El brote está más feliz.",
+        "No se pudo cuidar el brote.",
+    );
 }
 
-async function buyItem(item) {
-    try {
-        const shop = await post("api/shop", { item });
-        updateLevelPanel("shop", shop);
-        playerData = await request("api/player");
-        game.player = playerData;
-        showToast("Compra realizada. ¡Gracias, mi amigo!");
-    } catch (error) {
-        showToast(error instanceof Error ? error.message : "No se pudo completar la compra.");
-    }
+function feedTree() {
+    return updateCanvasPanel(
+        () => post("api/tree", { action: "feed" }),
+        "El Árbol Sabio ha crecido.",
+        "No se pudo alimentar al árbol.",
+    );
+}
+
+function buyItem(item) {
+    return updateCanvasPanel(
+        () => post("api/shop", { item }),
+        "Compra realizada. ¡Gracias, mi amigo!",
+        "No se pudo completar la compra.",
+    );
 }
 
 const assets = await new AssetLoader().load();
@@ -283,7 +192,10 @@ game = new Game(canvas, {
     onResources: updateResources,
     onStatus: setStatus,
     onFinish: finishLevel,
-    onOpenPanel: openPanel,
+    onOpenCanvasScreen: loadCanvasScreen,
+    onGardenAction: gardenAction,
+    onFeedTree: feedTree,
+    onBuyItem: buyItem,
     onSelectLevel: startLevel,
     onRestart: restartLevel,
     onPlayLevel: (seeds) => {
@@ -299,12 +211,6 @@ game = new Game(canvas, {
         const current = Number(localStorage.getItem("game.defaultTurbo") ?? 1);
         localStorage.setItem("game.defaultTurbo", current === 1 ? "2" : "1");
     },
-});
-
-document.querySelector("#dialog-close").addEventListener("click", () => dialog.close());
-dialog.addEventListener("close", () => {
-    if (resumeAfterDialog && game.state === "paused") game.togglePause();
-    resumeAfterDialog = false;
 });
 window.addEventListener("beforeunload", () => game.destroy(), { once: true });
 

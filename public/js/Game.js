@@ -1,6 +1,6 @@
-import { Grid } from "./Grid.js?v=2";
+import { Grid } from "./Grid.js?v=4";
 import { Plant } from "./Plant.js";
-import { CanvasUI } from "./CanvasUI.js?v=2";
+import { CanvasUI } from "./CanvasUI.js?v=4";
 import { WallNut } from "./WallNut.js";
 import { PotatoMine } from "./PotatoMine.js";
 import { SnowPea } from "./SnowPea.js";
@@ -8,7 +8,7 @@ import { Pea } from "./Pea.js";
 import { Zombie } from "./Zombie.js";
 import { BucketheadZombie } from "./BucketheadZombie.js";
 import { PoleVaultingZombie } from "./PoleVaultingZombie.js";
-import { LawnMower } from "./LawnMower.js";
+import { LawnMower } from "./LawnMower.js?v=4";
 import { SunManager } from "./SunManager.js";
 import { ParticleSystem } from "./ParticleSystem.js";
 import { CombatManager } from "./CombatManager.js";
@@ -58,6 +58,11 @@ export class Game {
         this.selectedMapWorld = 0;
         this.mapPage = 0;
         this.pointerPosition = { x: -1, y: -1 };
+        this.panelData = null;
+        this.panelError = "";
+        this.panelLoading = false;
+        this.panelReturnState = null;
+        this.uiPressedUntil = 0;
         this.mowers = Array.from({ length: this.grid.rows }, (_, row) => new LawnMower(row, this.grid, this.assets));
         this.particles = new ParticleSystem();
         this.sound = options.sound;
@@ -93,7 +98,7 @@ export class Game {
             }
         }
         this.availableSeeds = [...new Set(this.availableSeeds)].filter((key) => Plant.TYPES[key]);
-        this.seedSlotLimit = Math.min(8, 6 + Number(player.inventory?.find((item) => item.item_key === "seed_slot")?.quantity ?? 0));
+        this.seedSlotLimit = 8;
         this.seedSelection = this.availableSeeds.filter((key) => selectedSeeds.includes(key)).slice(0, this.seedSlotLimit);
         this.plantKeys = this.seedSelection.length ? [...this.seedSelection] : this.availableSeeds.slice(0, this.seedSlotLimit);
         this.upgrades = tree?.upgrades ?? [];
@@ -178,6 +183,11 @@ export class Game {
 
     showMap(progress = this.progress) {
         this.progress = progress;
+        const currentLevel = Number(progress?.current_level ?? 1);
+        this.selectedMapWorld = this.ui.worldIndexForLevel(currentLevel);
+        const levelsInWorld = Array.from({ length: 400 }, (_, index) => index + 1)
+            .filter((level) => this.ui.worldIndexForLevel(level) === this.selectedMapWorld);
+        this.mapPage = Math.floor(Math.max(0, levelsInWorld.indexOf(currentLevel)) / 20);
         this.state = "map";
     }
 
@@ -193,7 +203,7 @@ export class Game {
                 .filter((item) => item.item_key.startsWith("plant_") && Number(item.quantity) > 0)
                 .map((item) => item.item_key.slice(6)),
         ])].filter((key) => Plant.TYPES[key]);
-        this.seedSlotLimit = Math.min(8, 6 + Number(player.inventory?.find((item) => item.item_key === "seed_slot")?.quantity ?? 0));
+        this.seedSlotLimit = 8;
         this.seedSelection = this.availableSeeds.slice(0, this.seedSlotLimit);
         this.state = "seeds";
     }
@@ -201,12 +211,12 @@ export class Game {
     drawFps() {
         const context = this.context;
         context.fillStyle = "rgb(0 0 0 / 65%)";
-        context.fillRect(8, 8, 78, 26);
+        context.fillRect(8, 466, 78, 26);
         context.fillStyle = "#fff";
         context.font = "bold 14px system-ui";
         context.textAlign = "left";
         context.textBaseline = "middle";
-        context.fillText(`${this.fpsValue} FPS`, 16, 21);
+        context.fillText(`${this.fpsValue} FPS`, 16, 479);
     }
 
     update(dt) {
@@ -330,6 +340,7 @@ export class Game {
         this.pointerPosition = point.x >= 0 && point.x <= 800 && point.y >= 0 && point.y <= 500
             ? point
             : { x: -1, y: -1 };
+        this.canvas.style.cursor = this.ui.hitTest(this.pointerPosition.x, this.pointerPosition.y) ? "pointer" : "default";
     }
 
     handleGamePointer(x, y) {
@@ -398,7 +409,10 @@ export class Game {
 
     handleUiPointer(x, y) {
         const action = this.ui.hitTest(x, y);
-        if (action) this.performUiAction(action);
+        if (action) {
+            this.uiPressedUntil = performance.now() + 120;
+            this.performUiAction(action);
+        }
     }
 
     performUiAction(action) {
@@ -412,7 +426,25 @@ export class Game {
         else if (action === "next-level") this.options.onSelectLevel?.(Math.min(400, (this.level?.id ?? 1) + 1));
         else if (action === "shovel" || action === "select-shovel") this.selectedPlant = this.selectedPlant === "shovel" ? null : "shovel";
         else if (action === "open:garden" || action === "open:tree" || action === "open:shop") {
-            this.options.onOpenPanel?.(action.slice(5));
+            this.panelReturnState = this.state;
+            this.panelData = null;
+            this.panelError = "";
+            this.panelLoading = true;
+            this.state = action.slice(5);
+            this.options.onOpenCanvasScreen?.(this.state);
+        } else if (action === "back-panel") {
+            this.state = this.panelReturnState ?? "menu";
+            this.panelReturnState = null;
+            this.panelData = null;
+            this.panelError = "";
+            this.panelLoading = false;
+        } else if (action.startsWith("garden:")) {
+            const [, slot, gardenAction] = action.split(":");
+            this.options.onGardenAction?.(Number(slot), gardenAction);
+        } else if (action === "tree:feed") {
+            this.options.onFeedTree?.();
+        } else if (action.startsWith("shop:buy:")) {
+            this.options.onBuyItem?.(action.slice("shop:buy:".length));
         } else if (action === "options") this.state = "options";
         else if (action === "toggle-sound") this.sound.toggle();
         else if (action === "toggle-music") this.options.onToggleMusic?.();
@@ -506,7 +538,7 @@ export class Game {
         context.fillRect(0, 0, this.canvas.width, this.canvas.height);
         context.setTransform(1.08, 0, 0, 1.08, 48, 0);
         this.ui.areas = [];
-        if (["menu", "map", "seeds", "options"].includes(this.state)) {
+        if (["menu", "map", "seeds", "options", "garden", "tree", "shop"].includes(this.state)) {
             this.ui.draw(context);
             return;
         }
@@ -590,7 +622,7 @@ export class Game {
             context.fillStyle = colors[0];
             context.fillRect(0, 0, 800, 500);
         }
-        if (this.grid.worldIndex === 4) {
+        if (this.grid.worldIndex === 4 && !hasBackground) {
             context.fillStyle = "#806448";
             context.fillRect(0, 0, this.grid.left, 500);
             context.strokeStyle = "rgb(49 35 25 / 40%)";
@@ -610,7 +642,10 @@ export class Game {
         }
         context.fillStyle = "rgb(24 43 23 / 12%)";
         context.fillRect(0, 0, 800, 500);
-        if (this.grid.worldIndex !== 4) {
+        if (this.grid.worldIndex === 0 && hasBackground) {
+            this.patchBackgroundMowers(context);
+        }
+        if (this.grid.worldIndex !== 4 && !hasBackground) {
             context.fillStyle = this.grid.worldIndex === 1 ? "#596044" : "#806448";
             context.fillRect(0, 0, this.grid.left, 500);
             context.strokeStyle = "rgb(45 37 25 / 28%)";
@@ -668,6 +703,30 @@ export class Game {
         if (this.level?.world_index === 3) {
             context.fillStyle = "rgb(237 239 225 / 12%)";
             context.fillRect(this.grid.left, 0, this.grid.width, 500);
+        }
+    }
+
+    patchBackgroundMowers(context) {
+        const centerX = this.grid.left + this.grid.width / 2;
+        for (let row = 0; row < this.grid.rows; row += 1) {
+            const x = this.grid.left - 64;
+            const y = this.grid.rowCenterY(row, centerX) - 31;
+            context.fillStyle = "#bcb39e";
+            context.fillRect(x, y, 64, 62);
+            context.strokeStyle = "rgb(80 70 53 / 20%)";
+            context.lineWidth = 1;
+            context.beginPath();
+            context.moveTo(x, y + 20);
+            context.lineTo(x + 64, y + 20);
+            context.moveTo(x, y + 41);
+            context.lineTo(x + 64, y + 41);
+            context.moveTo(x + 32, y);
+            context.lineTo(x + 32, y + 20);
+            context.moveTo(x + 19, y + 20);
+            context.lineTo(x + 19, y + 41);
+            context.moveTo(x + 45, y + 41);
+            context.lineTo(x + 45, y + 62);
+            context.stroke();
         }
     }
 

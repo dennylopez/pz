@@ -13,6 +13,7 @@ El front controller de la raíz entrega la interfaz y la API. Las URL de API se 
 ## Juego
 
 - Tablero Canvas a pantalla completa con hasta 6 carriles por 9 casillas, HUD, semillas, soles, oleadas, proyectiles y podadoras.
+- Menú, mapa, selección de hasta 8 semillas, opciones, Jardín Zen, Árbol Sabio y Tienda se dibujan en Canvas.
 - Plantas: Girasol, Lanzaguisantes, Nuez, Papapum y Lanzaguisantes de Hielo.
 - Zombis comunes, con cono, con cubo y deportistas; niveles con dificultad y ambientaciones escaladas hasta 400.
 - Progreso, récord, inventario, Jardín Zen, Árbol Sabio y compras persistidos en SQLite.
