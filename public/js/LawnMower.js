@@ -1,11 +1,12 @@
 export class LawnMower {
-    constructor(row, laneHeight = 100, assets = null, charges = 1) {
+    constructor(row, grid, assets = null, charges = 1) {
         this.row = row;
+        this.grid = grid;
         this.assets = assets;
         this.charges = charges;
         this.golden = charges > 1;
-        this.x = 55;
-        this.y = row * laneHeight + laneHeight * 0.52;
+        this.x = grid.left - 30;
+        this.y = grid.rowGroundY(row, this.x) - 6;
         this.active = false;
         this.used = false;
         this.speed = 470;
@@ -23,6 +24,7 @@ export class LawnMower {
     update(dt, zombies, sound, onKill, particles) {
         if (!this.active) return;
         this.x += this.speed * dt;
+        this.y = this.grid.rowGroundY(this.row, this.x) - 6;
         this.smokeTimer -= dt;
         if (this.smokeTimer <= 0) {
             particles?.burst(this.x - 16, this.y - 6, "#898d88", 2);
@@ -35,23 +37,20 @@ export class LawnMower {
                 sound.playPop();
             }
         }
-        if (this.x > 850) {
+        if (this.x > this.grid.left + this.grid.width + 40) {
             this.active = false;
             if (this.charges > 0) {
                 this.used = false;
-                this.x = 55;
+                this.x = this.grid.left - 30;
             }
         }
     }
 
     draw(context) {
         if (!this.active && this.used) return;
-        const sprite = this.assets?.get("lawnmower.png");
-        if (sprite?.complete && sprite.naturalWidth > 0) {
-            context.save();
-            if (this.golden) context.filter = "sepia(1) saturate(3) hue-rotate(8deg)";
+        const sprite = this.assets?.get(this.golden ? "lawnmower_gold.png" : "lawnmower.png");
+        if (sprite?.width > 0 && sprite?.height > 0) {
             context.drawImage(sprite, this.x - 25, this.y - 20, 50, 40);
-            context.restore();
             return;
         }
         context.font = "30px system-ui";

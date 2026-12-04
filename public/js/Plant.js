@@ -18,19 +18,6 @@ export class Plant {
         cherrybomb: { name: "Cereza", icon: "🍒", asset: "cherry_bomb.png", cost: 150, health: 300, color: "#c92a2a" }
     };
 
-    // Cache estático de imágenes para evitar recargas constantes
-    static imageCache = {};
-
-    static getImage(filename) {
-        if (!filename) return null;
-        if (!Plant.imageCache[filename]) {
-            const img = new Image();
-            img.src = new URL(`../assets/${filename}`, import.meta.url).href;
-            Plant.imageCache[filename] = img;
-        }
-        return Plant.imageCache[filename];
-    }
-
     constructor(type, row, column, grid, upgrades = [], assets = null) {
         const definition = Plant.TYPES[type];
         if (!definition) throw new Error(`Tipo de planta desconocido: ${type}`);
@@ -44,11 +31,13 @@ export class Plant {
         this.health = definition.health * (type === "wallnut" && upgrades.includes("wallnut_health") ? 1.2 : 1);
         this.maxHealth = this.health;
         this.age = 0;
+        this.placementTime = 0.28;
+        this.biteShake = 0;
         this.cooldown = Math.random() * 0.3;
         this.armed = false;
         this.dead = false;
         this.mineFuse = 0;
-        this.position = grid.center(row, column);
+        this.position = grid.cellCenter(row, column);
         this.x = this.position.x;
         this.y = this.position.y;
         this.state = "IDLE";
@@ -67,6 +56,8 @@ export class Plant {
 
     update(dt, game) {
         this.age += dt;
+        this.placementTime = Math.max(0, this.placementTime - dt);
+        this.biteShake = Math.max(0, this.biteShake - dt);
         this.animationTime += dt;
         this.stateTime += dt;
 
@@ -165,9 +156,8 @@ export class Plant {
     draw(context, time) {
         context.save();
         const cellWidth = this.grid?.cellWidth ?? 80;
-        const cellHeight = this.grid?.cellHeight ?? 100;
-        const baseX = this.x;
-        const baseY = this.y + cellHeight / 2 - 10;
+        const baseX = this.x + (this.biteShake > 0 ? Math.sin(this.animationTime * 58) * 2.5 : 0);
+        const baseY = this.grid.rowGroundY(this.row, this.x) - 4;
 
         context.fillStyle = "rgba(15, 30, 10, 0.25)";
         context.beginPath();
@@ -214,23 +204,27 @@ export class Plant {
                 rotation = 0.05 * rebound;
             }
         }
+        if (this.placementTime > 0) {
+            const progress = 1 - this.placementTime / 0.28;
+            const bounce = Math.sin(progress * Math.PI) * 0.18;
+            scaleX *= 1 - bounce * 0.28;
+            scaleY *= 1 + bounce;
+        }
 
         context.translate(baseX, baseY);
         context.rotate(rotation);
         context.scale(scaleX, scaleY);
 
-        const normalSprite = this.definition.asset
-            ? this.assets?.get(this.definition.asset) ?? (this.assets ? null : Plant.getImage(this.definition.asset))
-            : null;
+        const normalSprite = this.definition.asset ? this.assets?.get(this.definition.asset) : null;
         const poseSprite = this.type === "peashooter"
             && ["ATTACK_CHARGING", "ATTACK_RELEASE"].includes(this.state)
             ? this.assets?.get("peashooter_shoot.png")
             : null;
         const sprite = poseSprite ?? normalSprite;
-        const renderWidth = 68;
-        const renderHeight = 68;
+        const renderHeight = this.grid.cellHeight * 0.95;
+        const renderWidth = renderHeight;
 
-        if (sprite && sprite.complete && sprite.naturalWidth > 0) {
+        if (sprite?.width > 0 && sprite?.height > 0) {
             context.globalAlpha = (this.type === "potato" && !this.armed) ? 0.65 : 1.0;
             context.drawImage(sprite, -renderWidth / 2, -renderHeight, renderWidth, renderHeight);
             context.globalAlpha = 1.0;

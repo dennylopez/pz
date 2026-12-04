@@ -1,39 +1,47 @@
+export const LAWN_BOUNDS = Object.freeze({
+    0: Object.freeze({ left: 180, top: 95, width: 610, height: 395, rows: 5, roofSlope: 0 }),
+    1: Object.freeze({ left: 180, top: 95, width: 610, height: 395, rows: 5, roofSlope: 0 }),
+    2: Object.freeze({ left: 180, top: 75, width: 610, height: 420, rows: 6, roofSlope: 0 }),
+    3: Object.freeze({ left: 180, top: 95, width: 610, height: 395, rows: 5, roofSlope: 0 }),
+    4: Object.freeze({ left: 180, top: 95, width: 610, height: 395, rows: 5, roofSlope: -32 }),
+});
+
 export class Grid {
     static ROWS = 5;
     static COLUMNS = 9;
-    static LEFT = 80;
-    static TOP = 0;
-    static WIDTH = 720;
-    static HEIGHT = 500;
 
     constructor(worldIndex = 0) {
         this.worldIndex = worldIndex;
-        this.rows = worldIndex === 2 ? 6 : Grid.ROWS;
+        this.rows = LAWN_BOUNDS[worldIndex]?.rows ?? Grid.ROWS;
         this.columns = Grid.COLUMNS;
-        this.left = Grid.LEFT;
-        this.width = Grid.WIDTH;
-        this.top = Grid.TOP;
-        this.height = Grid.HEIGHT;
+        Object.assign(this, LAWN_BOUNDS[worldIndex] ?? LAWN_BOUNDS[0]);
         this.cellWidth = this.width / this.columns;
         this.cellHeight = this.height / this.rows;
         this.occupied = Array.from({ length: this.rows }, () => Array(this.columns).fill(null));
         this.surfaces = Array.from({ length: this.rows }, () => Array(this.columns).fill(null));
     }
 
-    cellAt(x, y) {
-        if (x < this.left || x >= this.left + this.width || y < this.top || y >= this.top + this.height) {
-            return null;
-        }
-        return {
-            column: Math.floor((x - this.left) / this.cellWidth),
-            row: Math.floor((y - this.top) / this.cellHeight),
-        };
+    rowGroundY(row, x = this.left + this.width / 2) {
+        const slopeOffset = this.roofSlope * ((x - this.left) / this.width - 0.5);
+        return this.top + (row + 1) * this.cellHeight + slopeOffset;
     }
 
-    center(row, column) {
+    rowCenterY(row, x = this.left + this.width / 2) {
+        return this.rowGroundY(row, x) - this.cellHeight / 2;
+    }
+
+    cellCenter(row, column) {
+        const x = this.left + column * this.cellWidth + this.cellWidth / 2;
+        return { x, y: this.rowCenterY(row, x) };
+    }
+
+    cellAt(x, y) {
+        if (x < this.left || x >= this.left + this.width) return null;
+        const row = Math.floor((y - this.top - this.roofSlope * ((x - this.left) / this.width - 0.5)) / this.cellHeight);
+        if (row < 0 || row >= this.rows) return null;
         return {
-            x: this.left + column * this.cellWidth + this.cellWidth / 2,
-            y: this.top + row * this.cellHeight + this.cellHeight / 2,
+            column: Math.floor((x - this.left) / this.cellWidth),
+            row,
         };
     }
 

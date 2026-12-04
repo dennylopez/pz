@@ -1,32 +1,25 @@
 import { Game } from "./Game.js";
-import { CardDeck } from "./CardDeck.js";
-import { SoundManager } from "./SoundManager.js";
+import { SoundManager } from "./SoundManager.js?v=2";
 import { AssetLoader } from "./AssetLoader.js";
 
 const API_BASE = window.location.pathname.replace(/\/index\.php$/, "").replace(/\/$/, "");
 const apiUrl = (endpoint) => `${API_BASE || "."}/${endpoint.replace(/^\/+/, "")}`;
 const canvas = document.querySelector("#game-canvas");
 const statusMessage = document.querySelector("#game-status");
-const sunCount = document.querySelector("#sun-count");
-const coinCount = document.querySelector("#coin-count");
-const scoreCount = document.querySelector("#score-count");
-const levelLabel = document.querySelector("#level-label");
-const worldLabel = document.querySelector("#world-label");
-const playerName = document.querySelector("#player-name");
-const nextLevelButton = document.querySelector("#next-level-button");
-const turboButton = document.querySelector("#turbo-button");
 const dialog = document.querySelector("#panel-dialog");
 const panelTitle = document.querySelector("#panel-title");
 const panelContent = document.querySelector("#panel-content");
 const toast = document.querySelector("#toast");
 const sound = new SoundManager();
 let game;
-let deck;
 let currentLevel = 1;
-let nextLevel = 1;
 let campaignComplete = false;
 let resumeAfterDialog = false;
 let toastTimer;
+let playerData;
+let treeData;
+let progressData;
+let preparedLevel;
 
 async function request(endpoint, options = {}) {
     const response = await fetch(apiUrl(endpoint), {
@@ -62,13 +55,10 @@ function setStatus(message) {
 }
 
 function updateResources(suns) {
-    sunCount.textContent = String(suns);
-    deck?.render(suns);
+    if (game) game.suns = suns;
 }
 
 async function startLevel(levelNumber) {
-    nextLevelButton.hidden = true;
-    nextLevelButton.disabled = false;
     setStatus("Preparando el jardín...");
     try {
         const [levelData, player, tree] = await Promise.all([
@@ -77,22 +67,12 @@ async function startLevel(levelNumber) {
             request("api/tree"),
         ]);
         currentLevel = levelData.level.id;
-        nextLevel = currentLevel;
         campaignComplete = levelData.progress.campaign_complete;
-        deck.select(null);
-        levelLabel.textContent = `Nivel ${currentLevel} / 400`;
-        worldLabel.textContent = `${levelData.level.world} · ${levelData.level.difficulty}`;
-        playerName.textContent = player.player.name;
-        coinCount.textContent = String(player.player.coins);
-        const seedSlots = 6 + Number(player.inventory.find((item) => item.item_key === "seed_slot")?.quantity ?? 0);
-        deck.setPlants(
-            player.inventory.map((item) => item.item_key.startsWith("plant_") ? item.item_key.slice(6) : "").filter(Boolean),
-            seedSlots,
-        );
-        game.load(levelData.level, levelData.progress, player, tree);
-        deck.setCooldownMultiplier(tree.upgrades.includes("seed_cooldown") ? 0.85 : 1);
-        turboButton.textContent = "Turbo 1x";
-        turboButton.setAttribute("aria-pressed", "false");
+        playerData = player;
+        treeData = tree;
+        progressData = levelData.progress;
+        preparedLevel = levelData;
+        game.showSeedSelection(levelData.level, levelData.progress, player, tree);
         if (levelData.progress.campaign_complete) {
             setStatus("¡Has completado los 400 niveles! Puedes volver a jugar el último.");
         }
@@ -102,15 +82,33 @@ async function startLevel(levelNumber) {
     }
 }
 
+async function restartLevel() {
+    const seeds = [...game.plantKeys];
+    setStatus("Reiniciando el jardín...");
+    try {
+        const [levelData, player, tree] = await Promise.all([
+            request(`api/levels?level=${encodeURIComponent(currentLevel)}`),
+            request("api/player"),
+            request("api/tree"),
+        ]);
+        currentLevel = levelData.level.id;
+        campaignComplete = levelData.progress.campaign_complete;
+        playerData = player;
+        treeData = tree;
+        progressData = levelData.progress;
+        preparedLevel = levelData;
+        game.load(levelData.level, levelData.progress, player, tree, seeds);
+    } catch (error) {
+        setStatus(error instanceof Error ? error.message : "No se pudo reiniciar el nivel.");
+        showToast("No se pudo reiniciar el nivel. Comprueba la conexión.");
+    }
+}
+
 async function finishLevel(won, score) {
     if (won && campaignComplete) {
-        nextLevelButton.hidden = true;
         setStatus("¡Has conquistado los 400 niveles!");
         return;
     }
-    nextLevelButton.hidden = false;
-    nextLevelButton.textContent = won ? "Siguiente nivel" : "Reintentar";
-    nextLevel = currentLevel;
     if (!won) {
         setStatus("Los zombis superaron las defensas. ¡Inténtalo otra vez!");
         showToast("Nivel fallido. Refuerza tus defensas y vuelve a intentarlo.");
@@ -119,17 +117,15 @@ async function finishLevel(won, score) {
     setStatus("¡Victoria! Guardando tu progreso...");
     try {
         const result = await post("api/levels/complete", { level: currentLevel, score });
-        nextLevel = result.next_level;
         campaignComplete = result.progress.campaign_complete;
-        nextLevelButton.textContent = currentLevel === 400 ? "Campaña completada" : `Nivel ${nextLevel} →`;
-        nextLevelButton.disabled = currentLevel === 400;
-        const player = await request("api/player");
-        coinCount.textContent = String(player.player.coins);
+        progressData = result.progress;
+        game.progress = result.progress;
+        playerData = await request("api/player");
+        game.player = playerData;
         showToast(`Nivel superado. +${result.coins_earned} monedas.`);
         setStatus(currentLevel === 400 ? "¡Has conquistado los 400 niveles!" : "¡Jardín a salvo! Avanza al siguiente nivel.");
     } catch (error) {
         setStatus(error instanceof Error ? error.message : "No se pudo guardar el progreso.");
-        nextLevelButton.textContent = "Reintentar guardado";
         showToast("No se pudo guardar la victoria. Comprueba la conexión.");
     }
 }
@@ -174,7 +170,7 @@ function updateLevelPanel(kind, data) {
         card.className = "tree-card";
         const height = document.createElement("img");
         height.className = "tree-height";
-        height.src = assets.get("tree_of_wisdom.png")?.src ?? "";
+        height.src = assets.getSource("tree_of_wisdom.png")?.src ?? "";
         height.alt = "Árbol de la Sabiduría";
         const title = document.createElement("strong");
         title.textContent = `El Árbol Sabio mide ${data.height} metros`;
@@ -230,7 +226,7 @@ function addActionButton(parent, label, action) {
 }
 
 async function openPanel(kind) {
-    const titles = { garden: "Jardín Zen", tree: "Árbol Sabio", shop: "Tienda de Dave" };
+    const titles = { garden: "Jardín Zen", tree: "Árbol Sabio", shop: "Tienda del Jardín" };
     resumeAfterDialog = game.state === "playing";
     if (resumeAfterDialog) game.togglePause();
     panelTitle.textContent = titles[kind];
@@ -248,8 +244,8 @@ async function gardenAction(slot, action) {
     try {
         const state = await post("api/zen", { slot, action });
         updateLevelPanel("garden", state);
-        const player = await request("api/player");
-        coinCount.textContent = String(player.player.coins);
+        playerData = await request("api/player");
+        game.player = playerData;
         showToast(action === "harvest" ? "Cosecha lista: +40 monedas." : "El brote está más feliz.");
     } catch (error) {
         showToast(error instanceof Error ? error.message : "No se pudo cuidar el brote.");
@@ -260,8 +256,8 @@ async function feedTree() {
     try {
         const tree = await post("api/tree", { action: "feed" });
         updateLevelPanel("tree", tree);
-        const player = await request("api/player");
-        coinCount.textContent = String(player.player.coins);
+        playerData = await request("api/player");
+        game.player = playerData;
         showToast("El Árbol Sabio ha crecido.");
     } catch (error) {
         showToast(error instanceof Error ? error.message : "No se pudo alimentar al árbol.");
@@ -272,11 +268,8 @@ async function buyItem(item) {
     try {
         const shop = await post("api/shop", { item });
         updateLevelPanel("shop", shop);
-        const player = await request("api/player");
-        game.setUnlockedPlants(player.inventory);
-        const seedSlots = 6 + Number(player.inventory.find((entry) => entry.item_key === "seed_slot")?.quantity ?? 0);
-        deck.setPlants(game.plantKeys, seedSlots);
-        coinCount.textContent = String(player.player.coins);
+        playerData = await request("api/player");
+        game.player = playerData;
         showToast("Compra realizada. ¡Gracias, mi amigo!");
     } catch (error) {
         showToast(error instanceof Error ? error.message : "No se pudo completar la compra.");
@@ -284,49 +277,50 @@ async function buyItem(item) {
 }
 
 const assets = await new AssetLoader().load();
-deck = new CardDeck(document.querySelector("#seed-bank"), (plant) => game?.setSelectedPlant(plant));
 game = new Game(canvas, {
     assets,
     sound,
     onResources: updateResources,
-    onScore: (score) => { scoreCount.textContent = String(score); },
     onStatus: setStatus,
-    onPlantPlaced: (plant) => {
-        deck.markUsed(plant);
-        deck.select(null);
-        game.setSelectedPlant(null);
-        deck.render(game.suns);
-    },
     onFinish: finishLevel,
+    onOpenPanel: openPanel,
+    onSelectLevel: startLevel,
+    onRestart: restartLevel,
+    onPlayLevel: (seeds) => {
+        if (!preparedLevel || !playerData || !treeData) throw new Error("No se preparó el nivel antes de jugar.");
+        game.load(preparedLevel.level, preparedLevel.progress, playerData, treeData, seeds);
+    },
+    isMusicEnabled: () => sound.musicEnabled,
+    onToggleMusic: () => sound.toggleMusic(),
+    getDefaultTurbo: () => Number(localStorage.getItem("game.defaultTurbo") ?? 1),
+    getDefaultFps: () => localStorage.getItem("game.showFps") === "true",
+    onFpsChange: (enabled) => localStorage.setItem("game.showFps", String(enabled)),
+    onToggleDefaultTurbo: () => {
+        const current = Number(localStorage.getItem("game.defaultTurbo") ?? 1);
+        localStorage.setItem("game.defaultTurbo", current === 1 ? "2" : "1");
+    },
 });
 
-document.querySelector("#menu-button").addEventListener("click", (event) => {
-    const state = game.togglePause();
-    event.currentTarget.textContent = state === "paused" ? "Reanudar" : "Pausar";
-});
-document.querySelector("#sound-button").addEventListener("click", (event) => {
-    const enabled = sound.toggle();
-    event.currentTarget.textContent = enabled ? "🔊 Sonido" : "🔇 Silencio";
-    event.currentTarget.setAttribute("aria-pressed", String(enabled));
-});
-document.querySelectorAll("[data-panel]").forEach((button) => {
-    button.addEventListener("click", () => openPanel(button.dataset.panel));
-});
 document.querySelector("#dialog-close").addEventListener("click", () => dialog.close());
 dialog.addEventListener("close", () => {
     if (resumeAfterDialog && game.state === "paused") game.togglePause();
     resumeAfterDialog = false;
-    document.querySelector("#menu-button").textContent = game.state === "paused" ? "Reanudar" : "Pausar";
-});
-nextLevelButton.addEventListener("click", () => startLevel(nextLevel));
-turboButton.addEventListener("click", () => {
-    const speed = game.toggleTurbo();
-    turboButton.textContent = `Turbo ${speed}x`;
-    turboButton.setAttribute("aria-pressed", String(speed === 2));
 });
 window.addEventListener("beforeunload", () => game.destroy(), { once: true });
 
-setInterval(() => {
-    if (game.state === "playing" || game.state === "paused") deck.render(game.suns);
-}, 350);
-startLevel(1);
+try {
+    const [player, currentLevelData, tree] = await Promise.all([
+        request("api/player"),
+        request("api/levels"),
+        request("api/tree"),
+    ]);
+    playerData = player;
+    progressData = currentLevelData.progress;
+    treeData = tree;
+    game.player = player;
+    game.progress = progressData;
+    campaignComplete = progressData.campaign_complete;
+} catch (error) {
+    setStatus(error instanceof Error ? error.message : "No se pudo cargar el progreso.");
+    showToast("No se pudo conectar con la partida.");
+}

@@ -1,5 +1,6 @@
-import { Grid } from "./Grid.js";
+import { Grid } from "./Grid.js?v=2";
 import { Plant } from "./Plant.js";
+import { CanvasUI } from "./CanvasUI.js?v=2";
 import { WallNut } from "./WallNut.js";
 import { PotatoMine } from "./PotatoMine.js";
 import { SnowPea } from "./SnowPea.js";
@@ -18,6 +19,7 @@ export class Game {
         this.context = canvas.getContext("2d");
         if (!this.context) throw new Error("Este navegador no pudo iniciar Canvas 2D.");
         this.options = options;
+        this.ui = new CanvasUI(this);
         this.assets = options.assets ?? null;
         this.boardCache = null;
         this.boardCacheWorldIndex = null;
@@ -36,35 +38,66 @@ export class Game {
         this.waveSpawned = 0;
         this.waveTimer = 0;
         this.finalWaveAnnounced = false;
+        this.waveAnnouncement = "";
+        this.waveAnnouncementTime = 0;
+        this.seedCooldownMultiplier = 1;
         this.speedMultiplier = 1;
-        this.state = "loading";
+        this.state = "menu";
         this.lastFrame = 0;
+        this.gameTime = 0;
+        this.fpsEnabled = options.getDefaultFps?.() ?? false;
+        this.fpsFrames = 0;
+        this.fpsStartedAt = 0;
+        this.fpsValue = 0;
         this.zombies = [];
         this.peas = [];
-        this.mowers = Array.from({ length: this.grid.rows }, (_, row) => new LawnMower(row, this.grid.cellHeight, this.assets));
+        this.availableSeeds = ["sunflower", "peashooter"];
+        this.seedSelection = [...this.availableSeeds];
+        this.seedCooldowns = new Map();
+        this.seedCooldownMultiplier = 1;
+        this.selectedMapWorld = 0;
+        this.mapPage = 0;
+        this.pointerPosition = { x: -1, y: -1 };
+        this.mowers = Array.from({ length: this.grid.rows }, (_, row) => new LawnMower(row, this.grid, this.assets));
         this.particles = new ParticleSystem();
         this.sound = options.sound;
         this.sunManager = new SunManager((amount) => {
             this.suns += amount + (this.upgrades.includes("sun_bonus") ? 5 : 0);
             this.options.onResources(this.suns);
             this.sound.playSun();
-        }, 8, this.assets);
+        }, 8, this.assets, this.grid);
         this.onPointerDown = this.handlePointerDown.bind(this);
+        this.onPointerMove = this.handlePointerMove.bind(this);
+        this.onPointerLeave = () => { this.pointerPosition = { x: -1, y: -1 }; };
         this.canvas.addEventListener("pointerdown", this.onPointerDown);
+        this.canvas.addEventListener("pointermove", this.onPointerMove);
+        this.canvas.addEventListener("pointerleave", this.onPointerLeave);
+        this.onKeyDown = this.handleKeyDown.bind(this);
+        window.addEventListener("keydown", this.onKeyDown);
+        this.onVisibilityChange = this.handleVisibilityChange.bind(this);
+        document.addEventListener("visibilitychange", this.onVisibilityChange);
         this.frame = this.frame.bind(this);
+        requestAnimationFrame(this.frame);
     }
 
-    load(level, progress, player, tree) {
+    load(level, progress, player, tree, selectedSeeds = this.seedSelection) {
         this.level = level;
         this.progress = progress;
+        this.player = player;
+        this.tree = tree;
         this.selectedPlant = null;
-        this.plantKeys = ["sunflower", "peashooter"];
+        this.availableSeeds = ["sunflower", "peashooter"];
         for (const item of player.inventory ?? []) {
             if (item.item_key.startsWith("plant_") && Number(item.quantity) > 0) {
-                this.plantKeys.push(item.item_key.slice(6));
+                this.availableSeeds.push(item.item_key.slice(6));
             }
         }
+        this.availableSeeds = [...new Set(this.availableSeeds)].filter((key) => Plant.TYPES[key]);
+        this.seedSlotLimit = Math.min(8, 6 + Number(player.inventory?.find((item) => item.item_key === "seed_slot")?.quantity ?? 0));
+        this.seedSelection = this.availableSeeds.filter((key) => selectedSeeds.includes(key)).slice(0, this.seedSlotLimit);
+        this.plantKeys = this.seedSelection.length ? [...this.seedSelection] : this.availableSeeds.slice(0, this.seedSlotLimit);
         this.upgrades = tree?.upgrades ?? [];
+        this.seedCooldownMultiplier = this.upgrades.includes("seed_cooldown") ? 0.85 : 1;
         this.suns = 50 + (this.upgrades.includes("starting_sun") ? 25 : 0);
         this.score = 0;
         this.elapsed = 0;
@@ -72,46 +105,122 @@ export class Game {
         this.waveSpawned = 0;
         this.waveTimer = 0;
         this.finalWaveAnnounced = false;
-        this.speedMultiplier = 1;
+        this.waveAnnouncement = "";
+        this.waveAnnouncementTime = 0;
+        this.speedMultiplier = this.options.getDefaultTurbo?.() === 2 ? 2 : 1;
+        this.seedCooldowns.clear();
         this.grid = new Grid(level.world_index);
         this.boardCache = null;
         this.boardCacheWorldIndex = null;
         this.zombies = [];
         this.peas = [];
         const mowerCharges = this.upgrades.includes("gold_mowers") ? 2 : 1;
-        this.mowers = Array.from({ length: this.grid.rows }, (_, row) => new LawnMower(row, this.grid.cellHeight, this.assets, mowerCharges));
+        this.mowers = Array.from({ length: this.grid.rows }, (_, row) => new LawnMower(row, this.grid, this.assets, mowerCharges));
         this.particles = new ParticleSystem();
         this.sunManager = new SunManager((amount) => {
             this.suns += amount + (this.upgrades.includes("sun_bonus") ? 5 : 0);
             this.options.onResources(this.suns);
             this.sound.playSun();
-        }, level.world_index === 1 ? 0 : level.sun_drop_seconds, this.assets);
+        }, level.world_index === 1 ? 0 : level.sun_drop_seconds, this.assets, this.grid);
+        this.sound.setWorld(level.world_index);
         this.sunManager.timer = 1;
+        this.prepareBoardCache();
         this.state = "playing";
+        this.sound.setPaused(false);
         this.options.onResources(this.suns);
-        this.options.onScore(this.score);
+        this.options.onScore?.(this.score);
         this.options.onStatus(`¡Defiende el jardín! Oleada 1 de ${level.waves.length}.`);
+        this.reward = null;
+        this.stars = 0;
         this.lastFrame = 0;
-        requestAnimationFrame(this.frame);
+        this.gameTime = 0;
     }
 
     frame(timestamp) {
+        this.fpsFrames += 1;
+        if (!this.fpsStartedAt) this.fpsStartedAt = timestamp;
+        if (timestamp - this.fpsStartedAt >= 1000) {
+            this.fpsValue = Math.round(this.fpsFrames * 1000 / (timestamp - this.fpsStartedAt));
+            this.fpsFrames = 0;
+            this.fpsStartedAt = timestamp;
+        }
         if (this.state === "playing") {
             const dt = this.lastFrame ? Math.min((timestamp - this.lastFrame) / 1000, 0.05) : 0;
             this.lastFrame = timestamp;
-            this.update(dt * this.speedMultiplier);
+            const gameDt = dt * this.speedMultiplier;
+            this.gameTime += gameDt;
+            this.update(gameDt);
         }
-        this.draw(timestamp);
-        if (this.state === "playing" || this.state === "paused") requestAnimationFrame(this.frame);
+        this.draw(this.gameTime);
+        if (this.fpsEnabled) this.drawFps();
+        if (this.state !== "destroyed") requestAnimationFrame(this.frame);
+    }
+
+    handleKeyDown(event) {
+        const target = event.target;
+        if (!["KeyF", "KeyG", "Escape", "KeyP"].includes(event.code) || event.repeat || event.ctrlKey || event.metaKey || event.altKey
+            || target?.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target?.tagName)) return;
+        if (event.code === "KeyF") {
+            event.preventDefault();
+            this.toggleFps();
+        } else if (event.code === "KeyG") {
+            event.preventDefault();
+            this.gridDebug = !this.gridDebug;
+        } else if (this.state === "playing" || this.state === "paused") {
+            event.preventDefault();
+            this.togglePause();
+        }
+    }
+
+    handleVisibilityChange() {
+        if (document.visibilityState === "hidden" && this.state === "playing") this.togglePause();
+    }
+
+    showMap(progress = this.progress) {
+        this.progress = progress;
+        this.state = "map";
+    }
+
+    showSeedSelection(level, progress, player, tree) {
+        this.level = level;
+        this.progress = progress;
+        this.player = player;
+        this.tree = tree;
+        this.availableSeeds = [...new Set([
+            "sunflower",
+            "peashooter",
+            ...(player.inventory ?? [])
+                .filter((item) => item.item_key.startsWith("plant_") && Number(item.quantity) > 0)
+                .map((item) => item.item_key.slice(6)),
+        ])].filter((key) => Plant.TYPES[key]);
+        this.seedSlotLimit = Math.min(8, 6 + Number(player.inventory?.find((item) => item.item_key === "seed_slot")?.quantity ?? 0));
+        this.seedSelection = this.availableSeeds.slice(0, this.seedSlotLimit);
+        this.state = "seeds";
+    }
+
+    drawFps() {
+        const context = this.context;
+        context.fillStyle = "rgb(0 0 0 / 65%)";
+        context.fillRect(8, 8, 78, 26);
+        context.fillStyle = "#fff";
+        context.font = "bold 14px system-ui";
+        context.textAlign = "left";
+        context.textBaseline = "middle";
+        context.fillText(`${this.fpsValue} FPS`, 16, 21);
     }
 
     update(dt) {
         this.elapsed += dt;
+        this.waveAnnouncementTime = Math.max(0, this.waveAnnouncementTime - dt);
+        for (const [seed, remaining] of this.seedCooldowns) {
+            if (remaining <= dt) this.seedCooldowns.delete(seed);
+            else this.seedCooldowns.set(seed, remaining - dt);
+        }
         this.sunManager.update(dt);
         for (const plant of this.grid.plants()) plant.update(dt, this);
         this.combat.update(this, dt);
         for (const mower of this.mowers) {
-            const threat = this.zombies.some((zombie) => !zombie.dead && zombie.row === mower.row && zombie.x < 15);
+            const threat = this.zombies.some((zombie) => !zombie.dead && zombie.row === mower.row && zombie.x < this.grid.left);
             if (threat && !mower.used) {
                 mower.trigger();
                 this.sound.playMower?.();
@@ -123,14 +232,18 @@ export class Game {
         this.spawnWaves(dt);
 
         const escaped = this.zombies.some((zombie) =>
-            !zombie.dead && zombie.x < 34 && this.mowers[zombie.row].used && !this.mowers[zombie.row].active,
+            !zombie.dead && zombie.x < this.grid.left && this.mowers[zombie.row].used && !this.mowers[zombie.row].active,
         );
         if (escaped) {
             this.finish(false);
             return;
         }
-        if (this.waveIndex >= this.level.waves.length && this.zombies.length === 0) {
-            this.finish(true);
+        if (this.waveIndex >= this.level.waves.length && this.zombies.length === 0 && !this.reward) {
+            this.reward = {
+                x: this.grid.left + this.grid.width / 2,
+                y: this.grid.rowGroundY(this.grid.rows - 1) - 30,
+            };
+            this.options.onStatus("¡La última criatura dejó una bolsa de monedas! Recógela.");
         }
     }
 
@@ -142,14 +255,16 @@ export class Game {
             this.waveTimer = 0;
             if (this.waveIndex === this.level.waves.length - 1 && !this.finalWaveAnnounced) {
                 this.finalWaveAnnounced = true;
+                this.waveAnnouncement = this.level.waves.length > 4 ? "¡Última oleada!" : "¡Se acerca una oleada!";
+                this.waveAnnouncementTime = 3;
                 this.sound.playWaveAlert?.();
             }
             const kind = this.chooseZombie(wave);
             const row = Math.floor(Math.random() * this.grid.rows);
             if (kind === "bucket") {
-                this.zombies.push(new BucketheadZombie(row, this.level.id, this.level.zombie_speed_multiplier, this.level.zombie_hp_multiplier, this.assets, this.grid.cellHeight));
+                this.zombies.push(new BucketheadZombie(row, this.level.id, this.level.zombie_speed_multiplier, this.level.zombie_hp_multiplier, this.assets, this.grid));
             } else if (kind === "pole") {
-                this.zombies.push(new PoleVaultingZombie(row, this.level.id, this.level.zombie_speed_multiplier, this.level.zombie_hp_multiplier, this.assets, this.grid.cellHeight));
+                this.zombies.push(new PoleVaultingZombie(row, this.level.id, this.level.zombie_speed_multiplier, this.level.zombie_hp_multiplier, this.assets, this.grid));
             } else {
                 this.zombies.push(new Zombie(
                     row,
@@ -158,7 +273,7 @@ export class Game {
                     this.level.zombie_speed_multiplier,
                     this.level.zombie_hp_multiplier,
                     this.assets,
-                    this.grid.cellHeight,
+                    this.grid,
                 ));
             }
             this.sound.playZombieGroan?.();
@@ -192,15 +307,58 @@ export class Game {
     }
 
     handlePointerDown(event) {
-        if (this.state !== "playing") return;
+        this.sound.unlock?.();
+        const { x, y } = this.pointerToGamePoint(event);
+        this.pointerPosition = { x, y };
+        if (x < 0 || x > 800 || y < 0 || y > 500) return;
+        if (this.state !== "playing") {
+            this.handleUiPointer(x, y);
+            return;
+        }
+        this.handleGamePointer(x, y);
+    }
+
+    pointerToGamePoint(event) {
         const rect = this.canvas.getBoundingClientRect();
-        const x = (event.clientX - rect.left) * this.canvas.width / rect.width;
-        const y = (event.clientY - rect.top) * this.canvas.height / rect.height;
+        const canvasX = (event.clientX - rect.left) * this.canvas.width / rect.width;
+        const canvasY = (event.clientY - rect.top) * this.canvas.height / rect.height;
+        return { x: (canvasX - 48) / 1.08, y: canvasY / 1.08 };
+    }
+
+    handlePointerMove(event) {
+        const point = this.pointerToGamePoint(event);
+        this.pointerPosition = point.x >= 0 && point.x <= 800 && point.y >= 0 && point.y <= 500
+            ? point
+            : { x: -1, y: -1 };
+    }
+
+    handleGamePointer(x, y) {
+        if (this.reward && Math.hypot(this.reward.x - x, this.reward.y - y) < 38) {
+            this.reward = null;
+            this.finish(true);
+            return;
+        }
         if (this.sunManager.collectAt(x, y)) return;
+        const hudAction = this.ui.hitTest(x, y);
+        if (hudAction) {
+            this.performUiAction(hudAction);
+            return;
+        }
         const cell = this.grid.cellAt(x, y);
-        if (!cell || !this.selectedPlant || this.grid.get(cell.row, cell.column)) return;
+        if (!cell || !this.selectedPlant) return;
+        if (this.selectedPlant === "shovel") {
+            const target = this.grid.get(cell.row, cell.column) ?? this.grid.getSurface(cell.row, cell.column);
+            if (target) {
+                this.grid.remove(target);
+                this.selectedPlant = null;
+                this.shovelSelected = false;
+            }
+            return;
+        }
+        if (this.grid.get(cell.row, cell.column)) return;
         const definition = Plant.TYPES[this.selectedPlant];
         if (!definition || !this.plantKeys.includes(this.selectedPlant)) return;
+        if (this.suns < definition.cost || (this.seedCooldowns.get(this.selectedPlant) ?? 0) > 0) return;
         const surface = this.grid.getSurface(cell.row, cell.column);
         if (this.selectedPlant === "lilypad" && !this.grid.isWaterLane(cell.row)) {
             this.options.onStatus("El nenúfar solo se puede plantar en el agua.");
@@ -230,9 +388,62 @@ export class Game {
         plant.assets = this.assets;
         if (!this.grid.place(plant)) return;
         this.suns -= definition.cost;
+        this.seedCooldowns.set(this.selectedPlant, 5 * this.seedCooldownMultiplier);
+        this.particles.burst(plant.x, this.grid.rowGroundY(plant.row, plant.x) - 5, "#a6895b", 7);
         this.options.onResources(this.suns);
-        this.options.onPlantPlaced(this.selectedPlant);
+        this.options.onPlantPlaced?.(this.selectedPlant);
         this.sound.playPlant();
+        this.selectedPlant = null;
+    }
+
+    handleUiPointer(x, y) {
+        const action = this.ui.hitTest(x, y);
+        if (action) this.performUiAction(action);
+    }
+
+    performUiAction(action) {
+        if (action === "play") this.showMap();
+        else if (action === "back") this.state = "menu";
+        else if (action === "back-map") this.state = "map";
+        else if (action === "pause") this.togglePause();
+        else if (action === "continue") this.togglePause();
+        else if (action === "map") this.showMap();
+        else if (action === "restart") this.options.onRestart?.();
+        else if (action === "next-level") this.options.onSelectLevel?.(Math.min(400, (this.level?.id ?? 1) + 1));
+        else if (action === "shovel" || action === "select-shovel") this.selectedPlant = this.selectedPlant === "shovel" ? null : "shovel";
+        else if (action === "open:garden" || action === "open:tree" || action === "open:shop") {
+            this.options.onOpenPanel?.(action.slice(5));
+        } else if (action === "options") this.state = "options";
+        else if (action === "toggle-sound") this.sound.toggle();
+        else if (action === "toggle-music") this.options.onToggleMusic?.();
+        else if (action === "toggle-turbo") this.toggleTurbo();
+        else if (action === "toggle-default-turbo") this.options.onToggleDefaultTurbo?.();
+        else if (action === "toggle-fps") this.toggleFps();
+        else if (action.startsWith("volume:")) {
+            const [, channel, direction] = action.split(":");
+            const change = direction === "up" ? 0.05 : -0.05;
+            if (channel === "sound") {
+                this.sound.setSoundVolume(Math.round((this.sound.soundVolume + change) * 100) / 100);
+            } else if (channel === "music") {
+                this.sound.setMusicVolume(Math.round((this.sound.musicVolume + change) * 100) / 100);
+            }
+        }
+        else if (action.startsWith("seed-choice:")) {
+            const key = action.slice(12);
+            if (this.seedSelection.includes(key)) this.seedSelection = this.seedSelection.filter((item) => item !== key);
+            else if (this.seedSelection.length < this.seedSlotLimit) this.seedSelection.push(key);
+        } else if (action.startsWith("plant:")) {
+            const key = action.slice(6);
+            this.selectedPlant = this.selectedPlant === key ? null : key;
+        } else if (action === "start-level") this.options.onPlayLevel?.([...this.seedSelection]);
+        else if (action.startsWith("select-level:")) {
+            this.options.onSelectLevel?.(Number(action.slice(13)));
+        } else if (action.startsWith("world:")) {
+            this.selectedMapWorld = Number(action.slice(6));
+            this.mapPage = 0;
+        } else if (action.startsWith("page:")) {
+            this.mapPage = Math.max(0, Number(action.slice(5)));
+        }
     }
 
     setSelectedPlant(key) {
@@ -242,6 +453,12 @@ export class Game {
     toggleTurbo() {
         this.speedMultiplier = this.speedMultiplier === 1 ? 2 : 1;
         return this.speedMultiplier;
+    }
+
+    toggleFps() {
+        this.fpsEnabled = !this.fpsEnabled;
+        this.options.onFpsChange?.(this.fpsEnabled);
+        return this.fpsEnabled;
     }
 
     setUnlockedPlants(inventory) {
@@ -255,16 +472,19 @@ export class Game {
 
     addScore(points) {
         this.score += points;
-        this.options.onScore(this.score);
+        this.options.onScore?.(this.score);
     }
 
     togglePause() {
         if (this.state === "playing") {
             this.state = "paused";
+            this.lastFrame = 0;
+            this.sound.setPaused?.(true);
             this.options.onStatus("Partida en pausa.");
         } else if (this.state === "paused") {
             this.state = "playing";
             this.lastFrame = 0;
+            this.sound.setPaused?.(false);
             this.options.onStatus("¡Defiende el jardín!");
         }
         return this.state;
@@ -272,65 +492,57 @@ export class Game {
 
     finish(won) {
         if (this.state !== "playing") return;
+        this.stars = won ? (this.score >= 1200 ? 3 : this.score >= 600 ? 2 : 1) : 0;
         this.state = won ? "won" : "lost";
+        if (won) this.sound.playVictory?.();
+        else this.sound.playDefeat?.();
         this.options.onFinish(won, this.score);
     }
 
     draw(timestamp) {
         const context = this.context;
-        this.drawBoard(context, timestamp);
-        this.sunManager.draw(context, timestamp);
-        for (const mower of this.mowers) mower.draw(context);
-        for (const plant of this.grid.plants()) plant.draw(context, timestamp);
-        for (const pea of this.peas) pea.draw(context);
-        for (const zombie of this.zombies) zombie.draw(context, timestamp);
-        this.particles.draw(context);
-        if (this.state === "paused" || this.state === "won" || this.state === "lost") {
-            context.fillStyle = "rgb(24 37 22 / 65%)";
-            context.fillRect(0, 0, this.canvas.width, this.canvas.height);
-            context.fillStyle = "#fffbe9";
-            context.textAlign = "center";
-            context.font = "bold 34px system-ui";
-            context.fillText(
-                this.state === "paused" ? "PAUSA" : this.state === "won" ? "¡JARDÍN A SALVO!" : "¡LOS ZOMBIS ENTRARON!",
-                this.canvas.width / 2,
-                this.canvas.height / 2,
-            );
-            context.font = "16px system-ui";
-            context.fillText(
-                this.state === "paused" ? "Pulsa Reanudar para continuar" : "Usa el botón de nivel para seguir jugando",
-                this.canvas.width / 2,
-                this.canvas.height / 2 + 34,
-            );
+        context.setTransform(1, 0, 0, 1, 0, 0);
+        context.fillStyle = "#13231a";
+        context.fillRect(0, 0, this.canvas.width, this.canvas.height);
+        context.setTransform(1.08, 0, 0, 1.08, 48, 0);
+        this.ui.areas = [];
+        if (["menu", "map", "seeds", "options"].includes(this.state)) {
+            this.ui.draw(context);
+            return;
         }
+        this.drawBoard(context, timestamp);
+        const drawQueue = [];
+        for (const mower of this.mowers) drawQueue.push({ row: mower.row, x: mower.x, kind: "mower", entity: mower });
+        for (const plant of this.grid.plants()) drawQueue.push({ row: plant.row, x: plant.x, kind: "plant", entity: plant });
+        for (const pea of this.peas) drawQueue.push({ row: pea.row, x: pea.x, kind: "pea", entity: pea });
+        for (const zombie of this.zombies) drawQueue.push({ row: zombie.row, x: zombie.x, kind: "zombie", entity: zombie });
+        drawQueue.sort((a, b) => a.row - b.row || a.x - b.x);
+        for (const item of drawQueue) {
+            if (item.kind === "mower") item.entity.draw(context);
+            else if (item.kind === "plant") item.entity.draw(context, timestamp);
+            else if (item.kind === "pea") item.entity.draw(context);
+            else item.entity.draw(context, timestamp);
+        }
+        this.sunManager.draw(context, timestamp);
+        this.particles.draw(context);
+        this.drawPlantPreview(context);
+        if (this.reward) this.drawReward(context, timestamp);
+        if (this.gridDebug) this.drawGridDebug(context);
+        this.ui.draw(context);
     }
 
     drawBoard(context, timestamp) {
         const worldIndex = this.level?.world_index ?? 0;
         if (!this.boardCache || this.boardCacheWorldIndex !== worldIndex) {
-            let cacheCanvas = null;
-            if (typeof OffscreenCanvas === "function") {
-                cacheCanvas = new OffscreenCanvas(800, 500);
-            } else if (typeof document !== "undefined") {
-                cacheCanvas = document.createElement("canvas");
-                cacheCanvas.width = 800;
-                cacheCanvas.height = 500;
-            }
-            const cacheContext = cacheCanvas?.getContext("2d");
-            if (!cacheContext) {
-                this.drawBoardContent(context);
-                return;
-            }
-            this.drawBoardContent(cacheContext);
-            this.boardCache = cacheCanvas;
-            this.boardCacheWorldIndex = worldIndex;
+            this.drawBoardContent(context);
+            return;
         }
         context.drawImage(this.boardCache, 0, 0);
         if (worldIndex === 2) {
             context.save();
             context.strokeStyle = "rgb(225 251 245 / 40%)";
             for (const row of [2, 3]) {
-                const y = row * this.grid.cellHeight;
+                const y = this.grid.rowGroundY(row) - this.grid.cellHeight * 0.7;
                 for (let x = this.grid.left + (timestamp / 40 % 90); x < 800; x += 90) {
                     context.beginPath();
                     context.moveTo(x, y + this.grid.cellHeight * 0.3);
@@ -340,6 +552,19 @@ export class Game {
             }
             context.restore();
         }
+    }
+
+    prepareBoardCache() {
+        const cacheCanvas = typeof OffscreenCanvas === "function"
+            ? new OffscreenCanvas(800, 500)
+            : document.createElement("canvas");
+        cacheCanvas.width = 800;
+        cacheCanvas.height = 500;
+        const cacheContext = cacheCanvas.getContext("2d");
+        if (!cacheContext) throw new Error("No se pudo preparar el fondo del tablero.");
+        this.drawBoardContent(cacheContext);
+        this.boardCache = cacheCanvas;
+        this.boardCacheWorldIndex = this.level?.world_index ?? 0;
     }
 
     drawBoardContent(context) {
@@ -358,44 +583,77 @@ export class Game {
                 : this.level?.world_index === 4 ? "roof_day_background.jpg"
                     : this.level?.world_index === 3 ? "lawn_background.jpg" : "lawn_day_classic.jpg";
         const background = this.assets?.get(backgroundName);
-        const hasBackground = background?.complete && background.naturalWidth > 0;
+        const hasBackground = background?.width > 0 && background?.height > 0;
         if (hasBackground) {
             context.drawImage(background, 0, 0, 800, 500);
         } else {
             context.fillStyle = colors[0];
             context.fillRect(0, 0, 800, 500);
         }
+        if (this.grid.worldIndex === 4) {
+            context.fillStyle = "#806448";
+            context.fillRect(0, 0, this.grid.left, 500);
+            context.strokeStyle = "rgb(49 35 25 / 40%)";
+            context.lineWidth = 2;
+            for (let y = 16; y < 500; y += 38) {
+                context.beginPath();
+                context.moveTo(0, y);
+                context.lineTo(this.grid.left, y);
+                context.stroke();
+            }
+            for (let x = 35; x < this.grid.left; x += 58) {
+                context.beginPath();
+                context.moveTo(x, 0);
+                context.lineTo(x, 500);
+                context.stroke();
+            }
+        }
         context.fillStyle = "rgb(24 43 23 / 12%)";
         context.fillRect(0, 0, 800, 500);
+        if (this.grid.worldIndex !== 4) {
+            context.fillStyle = this.grid.worldIndex === 1 ? "#596044" : "#806448";
+            context.fillRect(0, 0, this.grid.left, 500);
+            context.strokeStyle = "rgb(45 37 25 / 28%)";
+            context.lineWidth = 2;
+            for (let y = 16; y < 500; y += 38) {
+                context.beginPath();
+                context.moveTo(0, y);
+                context.lineTo(this.grid.left, y);
+                context.stroke();
+            }
+        }
         for (let row = 0; row < this.grid.rows; row += 1) {
-            const y = row * this.grid.cellHeight;
+            const centerX = this.grid.left + this.grid.width / 2;
+            const y = row === 0 ? this.grid.top : this.grid.rowGroundY(row - 1, centerX);
+            const rowBottom = this.grid.rowGroundY(row, centerX);
+            const rowHeight = rowBottom - y;
             context.fillStyle = hasBackground
                 ? row % 2 === 0 ? "rgb(0 0 0 / 8%)" : "rgb(255 255 255 / 10%)"
                 : colors[row % 2];
-            context.fillRect(this.grid.left, y, this.grid.width, this.grid.cellHeight);
+            context.fillRect(this.grid.left, y, this.grid.width, rowHeight);
             if (this.grid.isWaterLane(row)) {
                 context.fillStyle = "rgb(55 155 190 / 50%)";
-                context.fillRect(this.grid.left, y, this.grid.width, this.grid.cellHeight);
+                context.fillRect(this.grid.left, y, this.grid.width, rowHeight);
             }
             for (let column = 0; column < this.grid.columns; column += 1) {
                 if ((row + column) % 2 === 0) {
                     context.fillStyle = "rgb(255 255 255 / 7%)";
-                    context.fillRect(this.grid.left + column * this.grid.cellWidth, y, this.grid.cellWidth, this.grid.cellHeight);
+                    context.fillRect(this.grid.left + column * this.grid.cellWidth, y, this.grid.cellWidth, rowHeight);
                 }
             }
             context.strokeStyle = "rgb(39 71 30 / 18%)";
             context.lineWidth = 1;
             context.beginPath();
-            context.moveTo(this.grid.left, y + this.grid.cellHeight - 0.5);
-            context.lineTo(800, y + this.grid.cellHeight - 0.5);
+            context.moveTo(this.grid.left, rowBottom - 0.5);
+            context.lineTo(this.grid.left + this.grid.width, rowBottom - 0.5);
             context.stroke();
         }
         if (this.grid.worldIndex === 4) {
             context.strokeStyle = "rgb(92 57 33 / 28%)";
-            for (let x = this.grid.left + 35; x < 800; x += 70) {
+            for (let x = this.grid.left + 35; x < this.grid.left + this.grid.width; x += 70) {
                 context.beginPath();
                 context.moveTo(x, 0);
-                context.lineTo(x - 45, 500);
+                context.lineTo(x - 45, this.grid.rowGroundY(this.grid.rows - 1, x));
                 context.stroke();
             }
         }
@@ -403,8 +661,8 @@ export class Game {
         for (let column = 1; column < this.grid.columns; column += 1) {
             const x = this.grid.left + column * this.grid.cellWidth;
             context.beginPath();
-            context.moveTo(x, 0);
-            context.lineTo(x, 500);
+            context.moveTo(x, this.grid.rowGroundY(0, x) - this.grid.cellHeight);
+            context.lineTo(x, this.grid.rowGroundY(this.grid.rows - 1, x));
             context.stroke();
         }
         if (this.level?.world_index === 3) {
@@ -413,7 +671,117 @@ export class Game {
         }
     }
 
+    drawGridDebug(context) {
+        context.save();
+        context.strokeStyle = "rgb(255 255 255 / 72%)";
+        context.lineWidth = 1;
+        for (let column = 0; column <= this.grid.columns; column += 1) {
+            const x = this.grid.left + column * this.grid.cellWidth;
+            context.beginPath();
+            context.moveTo(x, this.grid.rowGroundY(0, x) - this.grid.cellHeight);
+            context.lineTo(x, this.grid.rowGroundY(this.grid.rows - 1, x));
+            context.stroke();
+        }
+        for (let row = 0; row < this.grid.rows; row += 1) {
+            const top = row === 0
+                ? this.grid.rowGroundY(0) - this.grid.cellHeight
+                : this.grid.rowGroundY(row - 1);
+            const ground = this.grid.rowGroundY(row);
+            context.beginPath();
+            context.moveTo(this.grid.left, top);
+            context.lineTo(this.grid.left + this.grid.width, top);
+            context.stroke();
+            context.strokeStyle = "#ffe07a";
+            context.beginPath();
+            context.moveTo(this.grid.left, ground);
+            context.lineTo(this.grid.left + this.grid.width, ground);
+            context.stroke();
+            context.strokeStyle = "rgb(255 255 255 / 72%)";
+        }
+        context.restore();
+    }
+
+    canPlaceAt(cell, key) {
+        const definition = Plant.TYPES[key];
+        if (!cell || !definition || !this.plantKeys.includes(key) || this.grid.get(cell.row, cell.column)) return false;
+        if (this.suns < definition.cost || (this.seedCooldowns.get(key) ?? 0) > 0) return false;
+        const surface = this.grid.getSurface(cell.row, cell.column);
+        if ((key === "lilypad" || key === "flowerpot") && surface) return false;
+        if (key === "lilypad" && !this.grid.isWaterLane(cell.row)) return false;
+        if (key === "flowerpot" && this.grid.worldIndex !== 4) return false;
+        if (this.grid.isWaterLane(cell.row) && key !== "lilypad" && surface?.type !== "lilypad") return false;
+        if (this.grid.worldIndex === 4 && key !== "flowerpot" && surface?.type !== "flowerpot") return false;
+        return true;
+    }
+
+    drawPlantPreview(context) {
+        const key = this.selectedPlant;
+        if (this.state !== "playing" || !key || key === "shovel") return;
+        const cell = this.grid.cellAt(this.pointerPosition.x, this.pointerPosition.y);
+        if (!cell) return;
+        const definition = Plant.TYPES[key];
+        if (!definition) return;
+        const { x } = this.grid.cellCenter(cell.row, cell.column);
+        const groundY = this.grid.rowGroundY(cell.row, x) - 4;
+        const size = this.grid.cellHeight * 0.95;
+        const sprite = this.assets?.get(definition.asset);
+        context.save();
+        context.translate(x, groundY);
+        context.globalAlpha = 0.62;
+        if (sprite?.width > 0 && sprite?.height > 0) {
+            context.drawImage(sprite, -size / 2, -size, size, size);
+        } else {
+            context.font = `${Math.round(size * 0.65)}px system-ui`;
+            context.textAlign = "center";
+            context.textBaseline = "middle";
+            context.fillText(definition.icon, 0, -size / 2);
+        }
+        context.globalCompositeOperation = "source-atop";
+        context.fillStyle = this.canPlaceAt(cell, key) ? "rgba(80, 190, 75, 0.38)" : "rgba(225, 52, 45, 0.55)";
+        context.fillRect(-size / 2, -size, size, size);
+        context.restore();
+    }
+
+    drawReward(context, time) {
+        const { x, y } = this.reward;
+        const bob = Math.sin(time / 180) * 4;
+        context.save();
+        context.translate(x, y + bob);
+        context.fillStyle = "rgb(31 39 22 / 24%)";
+        context.beginPath();
+        context.ellipse(0, 5 - bob, 20, 6, 0, 0, Math.PI * 2);
+        context.fill();
+        context.fillStyle = "#8d5b31";
+        context.beginPath();
+        context.moveTo(-14, -9);
+        context.quadraticCurveTo(-17, 8, 0, 10);
+        context.quadraticCurveTo(17, 8, 14, -9);
+        context.closePath();
+        context.fill();
+        context.fillStyle = "#d4ae53";
+        context.beginPath();
+        context.ellipse(0, -9, 14, 5, 0, 0, Math.PI * 2);
+        context.fill();
+        context.strokeStyle = "#f4dfa0";
+        context.lineWidth = 2;
+        context.beginPath();
+        context.moveTo(-8, -9);
+        context.lineTo(8, -9);
+        context.stroke();
+        context.fillStyle = "#f4dfa0";
+        context.font = "bold 12px system-ui";
+        context.textAlign = "center";
+        context.textBaseline = "middle";
+        context.fillText("Recoger", 0, -25);
+        context.restore();
+    }
+
     destroy() {
+        this.state = "destroyed";
         this.canvas.removeEventListener("pointerdown", this.onPointerDown);
+        this.canvas.removeEventListener("pointermove", this.onPointerMove);
+        this.canvas.removeEventListener("pointerleave", this.onPointerLeave);
+        window.removeEventListener("keydown", this.onKeyDown);
+        document.removeEventListener("visibilitychange", this.onVisibilityChange);
     }
 }

@@ -79,6 +79,7 @@ export class CombatManager {
                 }
                 zombie.state = "EATING";
                 zombie.target = plant;
+                plant.biteShake = Math.max(plant.biteShake, 0.14);
                 if (zombie.attackTimer >= 0.75) {
                     plant.health -= zombie.attack;
                     zombie.attackTimer = 0;
@@ -103,7 +104,7 @@ export class CombatManager {
     }
 
     columnForX(game, x) {
-        const column = Math.floor((x - game.grid.constructor.LEFT) / game.grid.cellWidth);
+        const column = Math.floor((x - game.grid.left) / game.grid.cellWidth);
         return Math.max(0, Math.min(game.grid.constructor.COLUMNS - 1, column));
     }
 }

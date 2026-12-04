@@ -12,14 +12,14 @@ const ZOMBIE_SPRITES = {
 };
 
 export class Zombie {
-    constructor(row, level, kind = "basic", speedMultiplier = 1, hpMultiplier = 1, assets = null, laneHeight = 100) {
+    constructor(row, level, kind = "basic", speedMultiplier = 1, hpMultiplier = 1, assets = null, grid) {
         this.row = row;
         this.lane = row;
         this.kind = kind;
         this.assets = assets;
-        this.laneHeight = laneHeight;
-        this.x = 810 + Math.random() * 20;
-        this.y = row * laneHeight + laneHeight * 0.51;
+        this.grid = grid;
+        this.x = grid.left + grid.width + 20;
+        this.y = grid.rowCenterY(row, this.x);
         this.baseSpeed = kind === "gargantuar" ? 8
             : kind === "football" ? 20
             : kind === "balloon" ? 19
@@ -99,7 +99,7 @@ export class Zombie {
                     vy: -175,
                     gravity: 430,
                     spin: -7,
-                    groundY: (this.row + 1) * this.laneHeight - 5,
+                    groundY: this.grid.rowGroundY(this.row, this.x) - 5,
                     size: 28,
                     color: this.color,
                 },
@@ -116,7 +116,7 @@ export class Zombie {
                     vy: -205,
                     gravity: 420,
                     spin: -9,
-                    groundY: (this.row + 1) * this.laneHeight - 5,
+                    groundY: this.grid.rowGroundY(this.row, this.x) - 5,
                     life: 1.8,
                     size: 30,
                     color: this.color,
@@ -138,6 +138,7 @@ export class Zombie {
             this.state = "WALKING";
             this.target = null;
             this.x -= this.speed * (this.frozenFor > 0 ? 0.5 : 1) * dt;
+            this.y = this.grid.rowCenterY(this.row, this.x);
         }
     }
 
@@ -184,7 +185,7 @@ export class Zombie {
 
     draw(context, time) {
         if (this.dead && this.dyingFor >= 1.2) return;
-        const groundY = this.y + this.laneHeight / 2 - 5;
+        const groundY = this.grid.rowGroundY(this.row, this.x) - 4;
         const gait = this.state === "WALKING" ? Math.sin(time / 120 + this.row) : 0;
         const rotation = this.dead
             ? -0.75
@@ -199,6 +200,8 @@ export class Zombie {
                 : ZOMBIE_SPRITES[this.kind] ?? ZOMBIE_SPRITES.basic;
         const sprite = this.assets?.get(spriteName);
         const gargantuar = this.kind === "gargantuar";
+        const spriteHeight = this.grid.cellHeight * (gargantuar ? 1.8 : 1.25);
+        const spriteWidth = spriteHeight * (gargantuar ? 110 / 138 : 72 / 96);
 
         context.save();
         context.fillStyle = "rgb(40 43 31 / 18%)";
@@ -209,28 +212,34 @@ export class Zombie {
         context.translate(this.x, groundY);
         context.rotate(rotation);
         context.scale(1, hipScale);
-        if (this.hitFlash > 0) {
-            context.filter = this.hitFlash > 0.04
-                ? "brightness(0) invert(1)"
-                : "brightness(0) invert(1) sepia(1) saturate(8) hue-rotate(320deg)";
-        }
-        if (sprite?.complete && sprite.naturalWidth > 0) {
-            context.drawImage(sprite, gargantuar ? -55 : -36, gargantuar ? -138 : -96, gargantuar ? 110 : 72, gargantuar ? 138 : 96);
+        if (sprite?.width > 0 && sprite?.height > 0) {
+            const spriteX = -spriteWidth / 2;
+            const spriteY = -spriteHeight;
+            context.drawImage(sprite, spriteX, spriteY, spriteWidth, spriteHeight);
+            if (this.hitFlash > 0) {
+                const silhouette = this.assets?.getSilhouette(spriteName);
+                if (silhouette?.width > 0 && silhouette?.height > 0) {
+                    context.globalAlpha *= Math.min(1, this.hitFlash / 0.08);
+                    context.drawImage(silhouette, spriteX, spriteY, spriteWidth, spriteHeight);
+                    context.globalAlpha = this.dead ? Math.max(0, 1 - this.dyingFor / 1.2) : 1;
+                }
+            }
         } else {
+            context.scale(this.grid.cellHeight / 80, this.grid.cellHeight / 80);
             this.drawFallback(context);
         }
-        context.filter = "none";
         if (this.frozenFor > 0 && !this.dead) {
             context.fillStyle = "rgb(95 205 255 / 28%)";
             context.beginPath();
-            context.ellipse(0, -49, 30, 45, 0, 0, Math.PI * 2);
+            context.ellipse(0, -this.grid.cellHeight * 0.49, this.grid.cellHeight * 0.3, this.grid.cellHeight * 0.45, 0, 0, Math.PI * 2);
             context.fill();
         }
         if (!this.dead && this.health < this.maxHealth) {
+            const barWidth = spriteWidth * 0.42;
             context.fillStyle = "#572c27";
-            context.fillRect(-15, -100, 30, 4);
+            context.fillRect(-barWidth / 2, -spriteHeight - 5, barWidth, 4);
             context.fillStyle = "#b6de46";
-            context.fillRect(-15, -100, 30 * Math.max(0, this.health / this.maxHealth), 4);
+            context.fillRect(-barWidth / 2, -spriteHeight - 5, barWidth * Math.max(0, this.health / this.maxHealth), 4);
         }
         context.restore();
     }

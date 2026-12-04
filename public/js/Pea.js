@@ -50,16 +50,17 @@ export class Pea {
             context.translate(this.x, this.y);
             context.rotate(this.age * 3);
             context.fillStyle = color;
-            context.shadowColor = color;
-            context.shadowBlur = 6;
+            context.strokeStyle = color;
+            context.lineWidth = 2;
             context.beginPath();
             context.ellipse(0, 0, 10, 8, 0, 0, Math.PI * 2);
             context.fill();
+            context.stroke();
             context.restore();
             return;
         }
         const sprite = this.assets?.get("pea_projectile.png");
-        if (sprite?.complete && sprite.naturalWidth > 0) {
+        if (sprite?.width > 0 && sprite?.height > 0) {
             context.save();
             context.translate(this.x, this.y);
             context.rotate(this.age * 4);
@@ -69,10 +70,7 @@ export class Pea {
         }
         context.beginPath();
         context.fillStyle = this.frozen ? "#a8f3ff" : "#71d244";
-        context.shadowColor = this.frozen ? "#63d9fa" : "#8df16a";
-        context.shadowBlur = 7;
         context.arc(this.x, this.y, 7, 0, Math.PI * 2);
         context.fill();
-        context.shadowBlur = 0;
     }
 }

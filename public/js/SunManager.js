@@ -1,16 +1,21 @@
 export class SunManager {
-    constructor(onCollect, secondsPerDrop = 8, assets = null) {
+    constructor(onCollect, secondsPerDrop = 8, assets = null, grid = null) {
         this.onCollect = onCollect;
         this.secondsPerDrop = secondsPerDrop;
         this.assets = assets;
+        this.grid = grid;
         this.timer = 3;
         this.suns = [];
     }
 
     addSun(x, y, falling = true, value = 25) {
+        const targetY = Math.min(
+            this.grid.rowGroundY(this.grid.rows - 1) - 8,
+            y + (falling ? 100 + Math.random() * 90 : 56),
+        );
         this.suns.push({
-            x, y, startY: y, targetY: Math.min(430, y + 100 + Math.random() * 90),
-            age: 0, value, falling, dead: false, phase: Math.random() * Math.PI * 2,
+            x, y, startY: y, targetY, age: 0, value, falling, jumping: !falling,
+            dead: false, phase: Math.random() * Math.PI * 2,
         });
     }
 
@@ -19,7 +24,7 @@ export class SunManager {
             this.timer += dt;
             if (this.timer >= this.secondsPerDrop) {
                 this.timer = 0;
-                this.addSun(110 + Math.random() * 640, -12);
+                this.addSun(this.grid.left + Math.random() * this.grid.width, -12);
             }
         }
         for (const sun of this.suns) {
@@ -42,8 +47,12 @@ export class SunManager {
             }
             if (sun.falling && sun.y < sun.targetY) {
                 sun.y = Math.min(sun.targetY, sun.y + 80 * dt);
+            } else if (sun.jumping) {
+                const progress = Math.min(1, sun.age / 0.55);
+                sun.y = sun.startY + (sun.targetY - sun.startY) * progress - Math.sin(progress * Math.PI) * 34;
+                if (progress === 1) sun.jumping = false;
             }
-            if (sun.age > 12) sun.dead = true;
+            if (sun.age >= 10) sun.dead = true;
         }
         this.suns = this.suns.filter((sun) => !sun.dead);
     }
@@ -58,8 +67,8 @@ export class SunManager {
         sun.collectDuration = 0.48;
         sun.startX = sun.x;
         sun.startY = sun.y;
-        sun.targetX = 32;
-        sun.targetY = 24;
+        sun.targetX = this.grid.left - 145;
+        sun.targetY = 35;
         sun.controlX = (sun.startX + sun.targetX) / 2;
         sun.controlY = Math.min(sun.startY, sun.targetY) - 70;
         sun.falling = false;
@@ -72,21 +81,21 @@ export class SunManager {
             const float = sun.collecting ? 0 : Math.sin(time / 330 + sun.phase) * 3;
             const sprite = this.assets?.get("sun.png");
             context.save();
+            if (!sun.collecting && sun.age >= 8) {
+                context.globalAlpha = 0.3 + Math.abs(Math.sin(sun.age * 11)) * 0.7;
+            }
             context.translate(sun.x, sun.y + float);
             context.rotate(Math.sin(time / 430 + sun.phase) * 0.12);
             context.scale(pulse, pulse);
-            if (sprite?.complete && sprite.naturalWidth > 0) {
+            if (sprite?.width > 0 && sprite?.height > 0) {
                 context.drawImage(sprite, -20, -20, 40, 40);
                 context.restore();
                 continue;
             }
             context.fillStyle = "#ffcf3e";
-            context.shadowColor = "#fff189";
-            context.shadowBlur = 13;
             context.beginPath();
             context.arc(0, 0, 16, 0, Math.PI * 2);
             context.fill();
-            context.shadowBlur = 0;
             context.fillStyle = "#fff8c4";
             context.font = "bold 11px system-ui";
             context.textAlign = "center";
