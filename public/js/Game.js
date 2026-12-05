@@ -5,14 +5,14 @@ import { WallNut } from "./WallNut.js";
 import { PotatoMine } from "./PotatoMine.js";
 import { SnowPea } from "./SnowPea.js";
 import { Pea } from "./Pea.js?v=3";
-import { Zombie } from "./Zombie.js?v=3";
+import { Zombie } from "./Zombie.js?v=4";
 import { BucketheadZombie } from "./BucketheadZombie.js";
 import { PoleVaultingZombie } from "./PoleVaultingZombie.js";
 import { LawnMower } from "./LawnMower.js?v=6";
 import { SunManager } from "./SunManager.js?v=3";
 import { ParticleSystem } from "./ParticleSystem.js?v=2";
 import { CombatManager } from "./CombatManager.js?v=3";
-import { BALANCE } from "./balance.js?v=1";
+import { BALANCE } from "./balance.js?v=2";
 
 export class Game {
     constructor(canvas, options) {
@@ -133,7 +133,7 @@ export class Game {
         this.upgrades = tree?.upgrades ?? [];
         this.seedCooldownMultiplier = BALANCE.economy.seedCooldownMultiplier
             * (this.upgrades.includes("seed_cooldown") ? BALANCE.economy.seedCooldownUpgradeMultiplier : 1);
-        this.suns = (BALANCE.economy.startingSunByWorld[level.world_index] ?? BALANCE.economy.startingSun)
+        this.suns = level.starting_sun
             + (this.upgrades.includes("starting_sun") ? BALANCE.economy.startingSunUpgrade : 0);
         this.score = 0;
         this.elapsed = 0;
@@ -313,6 +313,9 @@ export class Game {
             } else if (kind === "pole") {
                 this.zombies.push(new PoleVaultingZombie(row, this.level.id, this.level.zombie_speed_multiplier, this.level.zombie_hp_multiplier, this.assets, this.grid));
             } else {
+                const basicSpeedRange = kind === "basic" && Number.isFinite(this.level.basic_speed_min)
+                    ? { min: this.level.basic_speed_min, max: this.level.basic_speed_max }
+                    : null;
                 this.zombies.push(new Zombie(
                     row,
                     this.level.id,
@@ -321,6 +324,7 @@ export class Game {
                     this.level.zombie_hp_multiplier,
                     this.assets,
                     this.grid,
+                    basicSpeedRange,
                 ));
             }
             this.sound.playZombieGroan?.();
@@ -347,6 +351,10 @@ export class Game {
         if (this.level.id >= 101 && this.level.id <= 200 && roll < wave.special_chance * 0.25) return "football";
         if (this.level.world_index === 2 && roll < wave.special_chance * 0.5) return "snorkel";
         if (this.level.world_index === 2 && roll < wave.special_chance) return "dolphin";
+        if (this.level.world_index === 0
+            && this.level.id >= BALANCE.tutorial.earlyDay.specialChanceFrom
+            && this.level.id <= BALANCE.tutorial.earlyDay.lastLevel
+            && roll < wave.special_chance) return "pole";
         if (this.level.id > 10 && roll < wave.special_chance) return "pole";
         if (this.level.id > 25 && roll < wave.special_chance + wave.armor_chance * 0.42) return "bucket";
         if (roll < wave.armor_chance) return "cone";

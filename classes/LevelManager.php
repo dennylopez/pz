@@ -40,6 +40,35 @@ final class LevelManager
             'speedGrowth' => 0.04,
             'earlyLevels' => 5,
         ],
+        'tutorial' => [
+            'introduction' => [
+                'lastLevel' => 3,
+                'startingSun' => 150,
+                'firstWaveAt' => 25,
+                'waveGap' => 20,
+                'waveCounts' => [1, 1, 3],
+                'spawnInterval' => 3,
+                'skySunInterval' => 6,
+                'basicSpeedMin' => 12,
+                'basicSpeedMax' => 14,
+            ],
+            'earlyDay' => [
+                'firstLevel' => 4,
+                'lastLevel' => 10,
+                'startingSun' => 100,
+                'firstWaveAt' => 20,
+                'waveGap' => 18,
+                'zombieCountMultiplier' => 0.33,
+                'armorChanceFrom' => 5,
+                'armorChanceMax' => 0.1,
+                'specialChanceFrom' => 8,
+                'skySunInterval' => 7,
+            ],
+            'newWorldStart' => [
+                'startingSun' => 100,
+                'firstWaveAt' => 20,
+            ],
+        ],
         'plants' => [
             'sunflower' => ['cost' => 50, 'recharge' => 5, 'health' => 300, 'damage' => 0, 'productionInterval' => 24, 'productionValue' => 25],
             'sunshroom' => ['cost' => 25, 'recharge' => 5, 'health' => 180, 'damage' => 0, 'productionInterval' => 20, 'productionValue' => 25],
@@ -121,41 +150,88 @@ final class LevelManager
         $worldIndex = $this->worldIndexForLevel($level);
         $balance = self::BALANCE;
         $worldSpan = $this->worldSpanForLevel($level);
+        $tutorial = $balance['tutorial'];
+        $introduction = $level <= $tutorial['introduction']['lastLevel'];
+        $earlyDay = $worldIndex === 0
+            && $level >= $tutorial['earlyDay']['firstLevel']
+            && $level <= $tutorial['earlyDay']['lastLevel'];
+        $newWorldStart = $level === $worldSpan['start'] && $level > 1;
         $levelInWorld = $level - $worldSpan['start'];
         $progress = $levelInWorld < $balance['curve']['earlyLevels']
             ? $levelInWorld * 0.05
             : 0.2 + (($levelInWorld - 4) / ($worldSpan['length'] - 5)) * 0.8;
         $hpMultiplier = $balance['curve']['hpStartByWorld'][$worldIndex] + $progress * $balance['curve']['hpGrowth'];
         $speedMultiplier = $balance['curve']['speedStartByWorld'][$worldIndex] + $progress * $balance['curve']['speedGrowth'];
-        $sunDropSeconds = $balance['economy']['skySunIntervalByWorld'][$worldIndex];
-        $waveCount = min(
-            $balance['waves']['maximum'],
-            $balance['waves']['minimum'] + (int) floor($progress * 5)
-        );
+        $startingSun = $introduction
+            ? $tutorial['introduction']['startingSun']
+            : ($earlyDay || $newWorldStart
+                ? ($earlyDay ? $tutorial['earlyDay']['startingSun'] : $tutorial['newWorldStart']['startingSun'])
+                : ($balance['economy']['startingSunByWorld'][$worldIndex] ?? $balance['economy']['startingSun']));
+        $firstWaveAt = $introduction
+            ? $tutorial['introduction']['firstWaveAt']
+            : (($earlyDay || $newWorldStart)
+                ? $tutorial['newWorldStart']['firstWaveAt']
+                : $balance['waves']['baseStartTime']);
+        $waveGap = $introduction
+            ? $tutorial['introduction']['waveGap']
+            : ($earlyDay ? $tutorial['earlyDay']['waveGap'] : $balance['waves']['waveGap']);
+        $sunDropSeconds = $introduction
+            ? $tutorial['introduction']['skySunInterval']
+            : ($earlyDay
+                ? $tutorial['earlyDay']['skySunInterval']
+                : $balance['economy']['skySunIntervalByWorld'][$worldIndex]);
         $waves = [];
-        for ($wave = 1; $wave <= $waveCount; $wave++) {
-            $bigWave = $wave === (int) ceil($waveCount / 2) || $wave === $waveCount;
-            $baseCount = $balance['waves']['baseCount']
-                + (int) floor($progress * $balance['waves']['countGrowth'])
-                + $balance['waves']['worldCountBonus'][$worldIndex]
-                + (int) floor(($wave - 1) / 2);
-            $bigWaveBonus = $balance['waves']['bigWaveBonusByWorld'][$worldIndex]
-                ?? $balance['waves']['bigWaveBonus'];
-            $count = $baseCount + ($bigWave ? (int) ceil($baseCount * $bigWaveBonus) : 0);
-            $spawnInterval = max(
-                $balance['waves']['minimumSpawnInterval'],
-                $balance['waves']['spawnInterval']
-                    - $worldIndex * $balance['waves']['worldSpawnReduction']
-                    - $progress * $balance['waves']['progressSpawnReduction']
-            ) * ($bigWave ? $balance['waves']['bigWaveSpawnMultiplier'] : 1);
-            $waves[] = [
-                'at' => $balance['waves']['baseStartTime'] + ($wave - 1) * $balance['waves']['waveGap'],
-                'count' => $count,
-                'spawn_interval' => max($balance['waves']['minimumSpawnInterval'], $spawnInterval),
-                'armor_chance' => min(0.65, 0.025 + $progress * 0.22 + $worldIndex * 0.025 + $wave * 0.015),
-                'special_chance' => min(0.45, max(0, $progress * 0.12 + $worldIndex * 0.04 + ($wave - 1) * 0.025)),
-                'big' => $bigWave,
-            ];
+        if ($introduction) {
+            foreach ($tutorial['introduction']['waveCounts'] as $index => $count) {
+                $waves[] = [
+                    'at' => $firstWaveAt + $index * $waveGap,
+                    'count' => $count,
+                    'spawn_interval' => $tutorial['introduction']['spawnInterval'],
+                    'armor_chance' => 0,
+                    'special_chance' => 0,
+                    'big' => $index === count($tutorial['introduction']['waveCounts']) - 1,
+                ];
+            }
+        } else {
+            $waveCount = min(
+                $balance['waves']['maximum'],
+                $balance['waves']['minimum'] + (int) floor($progress * 5)
+            );
+            for ($wave = 1; $wave <= $waveCount; $wave++) {
+                $bigWave = $wave === (int) ceil($waveCount / 2) || $wave === $waveCount;
+                $baseCount = $balance['waves']['baseCount']
+                    + (int) floor($progress * $balance['waves']['countGrowth'])
+                    + $balance['waves']['worldCountBonus'][$worldIndex]
+                    + (int) floor(($wave - 1) / 2);
+                $bigWaveBonus = $balance['waves']['bigWaveBonusByWorld'][$worldIndex]
+                    ?? $balance['waves']['bigWaveBonus'];
+                $count = $baseCount + ($bigWave ? (int) ceil($baseCount * $bigWaveBonus) : 0);
+                $spawnInterval = max(
+                    $balance['waves']['minimumSpawnInterval'],
+                    $balance['waves']['spawnInterval']
+                        - $worldIndex * $balance['waves']['worldSpawnReduction']
+                        - $progress * $balance['waves']['progressSpawnReduction']
+                ) * ($bigWave ? $balance['waves']['bigWaveSpawnMultiplier'] : 1);
+                $armorChance = min(
+                    $earlyDay && $level >= $tutorial['earlyDay']['armorChanceFrom']
+                        ? $tutorial['earlyDay']['armorChanceMax']
+                        : 0.65,
+                    0.025 + $progress * 0.22 + $worldIndex * 0.025 + $wave * 0.015
+                );
+                $specialChance = $earlyDay && $level < $tutorial['earlyDay']['specialChanceFrom']
+                    ? 0
+                    : min(0.45, max(0, $progress * 0.12 + $worldIndex * 0.04 + ($wave - 1) * 0.025));
+                $waves[] = [
+                    'at' => $firstWaveAt + ($wave - 1) * $waveGap,
+                    'count' => $earlyDay
+                        ? max(1, (int) ceil($count * $tutorial['earlyDay']['zombieCountMultiplier']))
+                        : $count,
+                    'spawn_interval' => max($balance['waves']['minimumSpawnInterval'], $spawnInterval),
+                    'armor_chance' => $armorChance,
+                    'special_chance' => $specialChance,
+                    'big' => $bigWave,
+                ];
+            }
         }
 
         return [
@@ -163,8 +239,11 @@ final class LevelManager
             'difficulty' => $difficulty,
             'world' => self::WORLDS[$worldIndex],
             'world_index' => $worldIndex,
+            'starting_sun' => $startingSun,
             'zombie_hp_multiplier' => $hpMultiplier,
             'zombie_speed_multiplier' => $speedMultiplier,
+            'basic_speed_min' => $introduction ? $tutorial['introduction']['basicSpeedMin'] : null,
+            'basic_speed_max' => $introduction ? $tutorial['introduction']['basicSpeedMax'] : null,
             'sun_drop_seconds' => $sunDropSeconds,
             'waves' => $waves,
         ];

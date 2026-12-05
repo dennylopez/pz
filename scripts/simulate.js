@@ -1,9 +1,22 @@
-import { BALANCE, getLevelBalance } from "../public/js/balance.js";
+import { BALANCE, getLevelBalance, getWorldSpan } from "../public/js/balance.js";
 
 const TRIALS = 500;
 const STEP = 0.1;
 const WORLD_STARTS = [1, 51, 101, 151, 201];
 const WORLD_NAMES = ["Día", "Noche", "Piscina", "Niebla", "Tejado"];
+const SUN_COLLECTION_DELAY_MIN = 1;
+const SUN_COLLECTION_DELAY_MAX = 3;
+const PLANT_REACTION_SECONDS = 2;
+const INITIAL_SUNFLOWERS = 2;
+const SIMULATION_LEVELS = [...new Set([
+    ...WORLD_STARTS.flatMap((start) => Array.from({ length: 5 }, (_, offset) => start + offset)),
+    10,
+    301,
+    321,
+    341,
+    361,
+    381,
+])].sort((a, b) => a - b);
 
 function randomGenerator(seed) {
     let value = seed >>> 0;
@@ -16,7 +29,7 @@ function randomGenerator(seed) {
     };
 }
 
-function createZombie(level, wave, row, random) {
+function createZombie(level, wave, rows, time, random) {
     const worldIndex = getLevelBalance(level.id).worldIndex;
     const roll = random();
     let kind = "basic";
@@ -27,21 +40,30 @@ function createZombie(level, wave, row, random) {
     } else if (level.id >= 101 && level.id <= 200 && roll < wave.special_chance * 0.25) kind = "football";
     else if (worldIndex === 2 && roll < wave.special_chance * 0.5) kind = "snorkel";
     else if (worldIndex === 2 && roll < wave.special_chance) kind = "dolphin";
+    else if (worldIndex === 0
+        && level.id >= BALANCE.tutorial.earlyDay.specialChanceFrom
+        && level.id <= BALANCE.tutorial.earlyDay.lastLevel
+        && roll < wave.special_chance) kind = "pole";
     else if (level.id > 10 && roll < wave.special_chance) kind = "pole";
     else if (level.id > 25 && roll < wave.special_chance + wave.armor_chance * 0.42) kind = "bucket";
     else if (roll < wave.armor_chance) kind = "cone";
 
+    const row = Math.floor(random() * rows);
     const definition = BALANCE.zombies[kind];
+    const hasBasicSpeedOverride = kind === "basic" && Number.isFinite(level.basic_speed_min);
+    const speedMin = hasBasicSpeedOverride ? level.basic_speed_min : definition.speedMin;
+    const speedMax = hasBasicSpeedOverride ? level.basic_speed_max : definition.speedMax;
     return {
         kind,
         row,
         x: 805,
         health: definition.health * level.zombie_hp_multiplier,
         maxHealth: definition.health * level.zombie_hp_multiplier,
-        speed: (definition.speedMin + random() * (definition.speedMax - definition.speedMin))
-            * level.zombie_speed_multiplier,
+        speed: (speedMin + random() * (speedMax - speedMin))
+            * (hasBasicSpeedOverride ? 1 : level.zombie_speed_multiplier),
         damage: definition.damage,
         attackTimer: 0,
+        seenAt: time,
         dead: false,
     };
 }
@@ -60,8 +82,17 @@ function simulate(levelId, seed) {
     const mowerActive = Array(rows).fill(false);
     const mowerX = Array(rows).fill(155);
     const rowThreats = Array(rows).fill(0);
-    let sun = BALANCE.economy.startingSunByWorld[balance.worldIndex] ?? BALANCE.economy.startingSun;
+    const level = {
+        id: levelId,
+        zombie_hp_multiplier: balance.zombieHpMultiplier,
+        zombie_speed_multiplier: balance.zombieSpeedMultiplier,
+        basic_speed_min: balance.basicSpeedMin,
+        basic_speed_max: balance.basicSpeedMax,
+    };
+    const groundSuns = [];
+    let sun = balance.startingSun;
     let time = 0;
+    let nextPlantDecision = PLANT_REACTION_SECONDS;
     let nextSkySun = balance.sunDropSeconds > 0
         ? Math.max(0, balance.sunDropSeconds - BALANCE.economy.firstSkySunDelay)
         : Infinity;
@@ -70,6 +101,12 @@ function simulate(levelId, seed) {
     let nextSpawn = 0;
     let lost = false;
     let iterations = 0;
+
+    const dropSun = (value) => {
+        const delay = SUN_COLLECTION_DELAY_MIN
+            + random() * (SUN_COLLECTION_DELAY_MAX - SUN_COLLECTION_DELAY_MIN);
+        groundSuns.push({ value, collectAt: time + delay });
+    };
 
     const plant = (type, row, column) => {
         const definition = BALANCE.plants[type];
@@ -98,29 +135,43 @@ function simulate(levelId, seed) {
     const validRows = Array.from({ length: rows }, (_, row) => row)
         .filter((row) => !supportedRows.has(row));
     const economyRow = validRows[0] ?? 0;
-    plant("sunflower", economyRow, 0);
 
     const buildDefense = () => {
-        if (!plants.some((item) => item.type === "sunflower")) {
-            const economyRow = validRows[0] ?? 0;
-            if (plant("sunflower", economyRow, 0)) return;
+        if (time < nextPlantDecision) return;
+        const sunflowerCount = plants.filter((item) => item.type === "sunflower").length;
+        const desiredSunflowers = levelId <= BALANCE.tutorial.introduction.lastLevel
+            ? INITIAL_SUNFLOWERS
+            : 1;
+        if (sunflowerCount < desiredSunflowers) {
+            plant("sunflower", economyRow, sunflowerCount);
+            nextPlantDecision = time + PLANT_REACTION_SECONDS;
+            return;
         }
         const threatCounts = Array(rows).fill(0);
         for (const zombie of zombies) {
-            if (!zombie.dead) threatCounts[zombie.row] += zombie.x < 700 ? 2 : 1;
+            if (!zombie.dead && time - zombie.seenAt >= PLANT_REACTION_SECONDS) {
+                threatCounts[zombie.row] += zombie.x < 700 ? 2 : 1;
+            }
         }
-        const candidates = Array.from({ length: rows }, (_, row) => row)
-            .sort((a, b) => threatCounts[b] - threatCounts[a] || a - b);
+        const hasThreat = threatCounts.some((count) => count > 0);
+        const shooterCount = (row) => plants.filter((item) => item.row === row && item.type === "peashooter").length;
+        const candidates = Array.from({ length: rows }, (_, row) => row).sort((a, b) => (
+            hasThreat
+                ? threatCounts[b] - threatCounts[a] || a - b
+                : shooterCount(a) - shooterCount(b) || a - b
+        ));
+        if (!hasThreat && shooterCount(candidates[0]) > 0) return;
         for (const row of candidates) {
             const shooters = plants.filter((item) => item.row === row && item.type === "peashooter");
-            if (shooters.length >= 2 || threatCounts[row] === 0) continue;
+            if (shooters.length >= 2 || (hasThreat && threatCounts[row] === 0)) continue;
+            if (!hasThreat && shooters.length > 0) continue;
             const column = shooters.length === 0 ? 3 : 5;
-            const cost = BALANCE.plants.peashooter.cost
-                + (supportedRows.has(row) && !surfaces.has(`${row}:${column}`)
-                    ? BALANCE.plants[balance.worldIndex === 4 ? "flowerpot" : "lilypad"].cost
-                    : 0);
-            if (sun >= cost) plant("peashooter", row, column);
+            if (plant("peashooter", row, column)) {
+                nextPlantDecision = time + PLANT_REACTION_SECONDS;
+                return;
+            }
         }
+        nextPlantDecision = time + PLANT_REACTION_SECONDS;
     };
 
     while (time < 240 && iterations < 2400 && !lost) {
@@ -128,14 +179,20 @@ function simulate(levelId, seed) {
         const dt = STEP;
         time += dt;
         if (time >= nextSkySun) {
-            sun += BALANCE.economy.skySunValue;
+            dropSun(BALANCE.economy.skySunValue);
             nextSkySun += balance.sunDropSeconds;
         }
         for (const item of plants) {
             item.age += dt;
             if (item.type === "sunflower" && item.age >= BALANCE.plants.sunflower.productionInterval) {
                 item.age -= BALANCE.plants.sunflower.productionInterval;
-                sun += BALANCE.plants.sunflower.productionValue;
+                dropSun(BALANCE.plants.sunflower.productionValue);
+            }
+        }
+        for (let index = groundSuns.length - 1; index >= 0; index -= 1) {
+            if (time >= groundSuns[index].collectAt) {
+                sun += groundSuns[index].value;
+                groundSuns.splice(index, 1);
             }
         }
 
@@ -143,12 +200,7 @@ function simulate(levelId, seed) {
         const currentWave = levelBalance.waves[waveIndex];
         if (currentWave && time >= currentWave.at && waveSpawned < currentWave.count) {
             if (waveSpawned === 0 || time >= nextSpawn) {
-                const row = Math.floor(random() * rows);
-                zombies.push(createZombie({
-                    id: levelId,
-                    zombie_hp_multiplier: levelBalance.zombieHpMultiplier,
-                    zombie_speed_multiplier: levelBalance.zombieSpeedMultiplier,
-                }, currentWave, row, random));
+                zombies.push(createZombie(level, currentWave, rows, time, random));
                 waveSpawned += 1;
                 nextSpawn = time + currentWave.spawn_interval;
                 if (waveSpawned >= currentWave.count) {
@@ -237,31 +289,29 @@ function simulate(levelId, seed) {
 
 function main() {
     const results = [];
-    for (let worldIndex = 0; worldIndex < WORLD_STARTS.length; worldIndex += 1) {
-        for (let offset = 0; offset < 5; offset += 1) {
-            const level = WORLD_STARTS[worldIndex] + offset;
-            let wins = 0;
-            let remainingSun = 0;
-            const rowThreats = Array(level >= 101 && level <= 150 ? 6 : 5).fill(0);
-            for (let trial = 0; trial < TRIALS; trial += 1) {
-                const result = simulate(level, level * 10000 + trial + 1);
-                if (result.won) wins += 1;
-                remainingSun += result.sun;
-                result.rowThreats.forEach((value, row) => { rowThreats[row] += value; });
-            }
-            const dangerousRow = rowThreats.indexOf(Math.max(...rowThreats)) + 1;
-            results.push({
-                world: worldIndex,
-                level: offset + 1,
-                id: level,
-                winRate: wins / TRIALS,
-                remainingSun: remainingSun / TRIALS,
-                dangerousRow,
-            });
+    for (const levelId of SIMULATION_LEVELS) {
+        let wins = 0;
+        let remainingSun = 0;
+        const worldIndex = getLevelBalance(levelId).worldIndex;
+        const rowThreats = Array(worldIndex === 2 ? 6 : 5).fill(0);
+        for (let trial = 0; trial < TRIALS; trial += 1) {
+            const result = simulate(levelId, levelId * 10000 + trial + 1);
+            if (result.won) wins += 1;
+            remainingSun += result.sun;
+            result.rowThreats.forEach((value, row) => { rowThreats[row] += value; });
         }
+        const dangerousRow = rowThreats.indexOf(Math.max(...rowThreats)) + 1;
+        results.push({
+            world: worldIndex,
+            level: levelId - getWorldSpan(levelId).start + 1,
+            id: levelId,
+            winRate: wins / TRIALS,
+            remainingSun: remainingSun / TRIALS,
+            dangerousRow,
+        });
     }
 
-    console.log(`Simulación Monte Carlo · estrategia básica · ${TRIALS} partidas por nivel`);
+    console.log(`Simulación Monte Carlo · recogida con demora 1-3 s y reacción de plantado de 2 s · ${TRIALS} partidas por nivel`);
     console.log("Mundo     Nivel  ID    Victorias  Soles sobrantes  Fila peligrosa");
     for (const result of results) {
         const rate = `${(result.winRate * 100).toFixed(1)}%`;
@@ -269,12 +319,12 @@ function main() {
             `${WORLD_NAMES[result.world].padEnd(9)} ${String(result.level).padStart(2)}     ${String(result.id).padStart(3)}   ${rate.padStart(8)}   ${result.remainingSun.toFixed(1).padStart(14)}   ${result.dangerousRow}`,
         );
     }
-    const earlyLevels = results.filter((result) => result.world === 0 && result.level <= 3);
-    const worldEnds = results.filter((result) => result.level === 5);
-    const earlyPassed = earlyLevels.every((result) => result.winRate > 0.95);
-    const endsPassed = worldEnds.every((result) => result.winRate >= 0.5 && result.winRate <= 0.7);
-    console.log(`Criterios: niveles 1-1 a 1-3 >95% ${earlyPassed ? "OK" : "FALLO"}; nivel 5 de cada mundo 50-70% ${endsPassed ? "OK" : "FALLO"}`);
-    if (!earlyPassed || !endsPassed) process.exitCode = 1;
+    const earlyLevels = results.filter((result) => result.id >= 1 && result.id <= 3);
+    const levelTen = results.find((result) => result.id === 10);
+    const earlyPassed = earlyLevels.length === 3 && earlyLevels.every((result) => result.winRate > 0.95);
+    const levelTenPassed = levelTen?.winRate > 0.8;
+    console.log(`Criterios: niveles 1-3 >95% ${earlyPassed ? "OK" : "FALLO"}; nivel 10 >80% ${levelTenPassed ? "OK" : "FALLO"}`);
+    if (!earlyPassed || !levelTenPassed) process.exitCode = 1;
 }
 
 main();

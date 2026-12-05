@@ -1,4 +1,4 @@
-import { BALANCE } from "./balance.js?v=1";
+import { BALANCE } from "./balance.js?v=2";
 
 export class LawnMower {
     constructor(row, grid, assets = null, charges = 1) {

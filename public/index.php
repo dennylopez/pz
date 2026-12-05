@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#17281d">
     <title>Raíces del Alba</title>
     <link rel="stylesheet" href="public/css/style.css?v=6">
-    <script type="module" src="public/js/app.js?v=6"></script>
+    <script type="module" src="public/js/app.js?v=7"></script>
 </head>
 <body>
     <main id="game-shell" aria-label="Raíces del Alba">

@@ -1,4 +1,4 @@
-import { BALANCE } from "./balance.js?v=1";
+import { BALANCE } from "./balance.js?v=2";
 
 const ZOMBIE_SPRITES = {
     basic: "zombie_basic.png",
@@ -14,7 +14,7 @@ const ZOMBIE_SPRITES = {
 };
 
 export class Zombie {
-    constructor(row, level, kind = "basic", speedMultiplier = 1, hpMultiplier = 1, assets = null, grid) {
+    constructor(row, level, kind = "basic", speedMultiplier = 1, hpMultiplier = 1, assets = null, grid, speedRange = null) {
         this.row = row;
         this.lane = row;
         this.kind = kind;
@@ -23,9 +23,10 @@ export class Zombie {
         this.x = grid.left + grid.width + 20;
         this.y = grid.rowCenterY(row, this.x);
         const definition = BALANCE.zombies[kind] ?? BALANCE.zombies.basic;
-        this.baseSpeed = definition.speedMin
-            + Math.random() * (definition.speedMax - definition.speedMin);
-        this.speed = this.baseSpeed * speedMultiplier;
+        const speedMin = speedRange?.min ?? definition.speedMin;
+        const speedMax = speedRange?.max ?? definition.speedMax;
+        this.baseSpeed = speedMin + Math.random() * (speedMax - speedMin);
+        this.speed = this.baseSpeed * (speedRange ? 1 : speedMultiplier);
         this.health = definition.health * hpMultiplier;
         this.maxHealth = this.health;
         this.attack = definition.damage;

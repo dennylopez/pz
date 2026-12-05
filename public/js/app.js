@@ -1,4 +1,4 @@
-import { Game } from "./Game.js?v=6";
+import { Game } from "./Game.js?v=7";
 import { SoundManager } from "./SoundManager.js?v=2";
 import { AssetLoader } from "./AssetLoader.js?v=2";
 

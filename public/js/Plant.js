@@ -1,4 +1,4 @@
-import { BALANCE } from "./balance.js?v=1";
+import { BALANCE } from "./balance.js?v=2";
 
 export class Plant {
     static TYPES = {
