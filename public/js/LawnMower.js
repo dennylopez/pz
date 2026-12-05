@@ -1,3 +1,5 @@
+import { BALANCE } from "./balance.js?v=1";
+
 export class LawnMower {
     constructor(row, grid, assets = null, charges = 1) {
         this.row = row;
@@ -9,7 +11,7 @@ export class LawnMower {
         this.y = grid.rowCenterY(row, this.x);
         this.active = false;
         this.used = false;
-        this.speed = 470;
+        this.speed = BALANCE.mowerSpeed;
         this.smokeTimer = 0;
     }
 

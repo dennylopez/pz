@@ -1,23 +1,30 @@
 import { Grid } from "./Grid.js?v=4";
-import { Plant } from "./Plant.js";
-import { CanvasUI } from "./CanvasUI.js?v=4";
+import { Plant } from "./Plant.js?v=3";
+import { CanvasUI } from "./CanvasUI.js?v=6";
 import { WallNut } from "./WallNut.js";
 import { PotatoMine } from "./PotatoMine.js";
 import { SnowPea } from "./SnowPea.js";
-import { Pea } from "./Pea.js";
-import { Zombie } from "./Zombie.js";
+import { Pea } from "./Pea.js?v=3";
+import { Zombie } from "./Zombie.js?v=3";
 import { BucketheadZombie } from "./BucketheadZombie.js";
 import { PoleVaultingZombie } from "./PoleVaultingZombie.js";
-import { LawnMower } from "./LawnMower.js?v=4";
-import { SunManager } from "./SunManager.js";
-import { ParticleSystem } from "./ParticleSystem.js";
-import { CombatManager } from "./CombatManager.js";
+import { LawnMower } from "./LawnMower.js?v=6";
+import { SunManager } from "./SunManager.js?v=3";
+import { ParticleSystem } from "./ParticleSystem.js?v=2";
+import { CombatManager } from "./CombatManager.js?v=3";
+import { BALANCE } from "./balance.js?v=1";
 
 export class Game {
     constructor(canvas, options) {
         this.canvas = canvas;
         this.context = canvas.getContext("2d");
         if (!this.context) throw new Error("Este navegador no pudo iniciar Canvas 2D.");
+        this.logicalWidth = canvas.width;
+        this.logicalHeight = canvas.height;
+        this.dpr = 1;
+        this.resizeCanvas = this.resizeCanvas.bind(this);
+        window.addEventListener("resize", this.resizeCanvas);
+        this.resizeCanvas();
         this.options = options;
         this.ui = new CanvasUI(this);
         this.assets = options.assets ?? null;
@@ -55,6 +62,7 @@ export class Game {
         this.seedSelection = [...this.availableSeeds];
         this.seedCooldowns = new Map();
         this.seedCooldownMultiplier = 1;
+        this.activePointerId = null;
         this.selectedMapWorld = 0;
         this.mapPage = 0;
         this.pointerPosition = { x: -1, y: -1 };
@@ -70,22 +78,43 @@ export class Game {
             this.suns += amount + (this.upgrades.includes("sun_bonus") ? 5 : 0);
             this.options.onResources(this.suns);
             this.sound.playSun();
-        }, 8, this.assets, this.grid);
+        }, BALANCE.economy.skySunIntervalByWorld[0], this.assets, this.grid);
         this.onPointerDown = this.handlePointerDown.bind(this);
         this.onPointerMove = this.handlePointerMove.bind(this);
+        this.onPointerUp = this.handlePointerUp.bind(this);
+        this.onPointerCancel = this.clearPointer.bind(this);
         this.onPointerLeave = () => { this.pointerPosition = { x: -1, y: -1 }; };
         this.canvas.addEventListener("pointerdown", this.onPointerDown);
         this.canvas.addEventListener("pointermove", this.onPointerMove);
+        this.canvas.addEventListener("pointerup", this.onPointerUp);
+        this.canvas.addEventListener("pointercancel", this.onPointerCancel);
         this.canvas.addEventListener("pointerleave", this.onPointerLeave);
         this.onKeyDown = this.handleKeyDown.bind(this);
         window.addEventListener("keydown", this.onKeyDown);
         this.onVisibilityChange = this.handleVisibilityChange.bind(this);
         document.addEventListener("visibilitychange", this.onVisibilityChange);
+        this.onWindowBlur = () => {
+            if (this.state === "playing") this.togglePause();
+        };
+        window.addEventListener("blur", this.onWindowBlur);
         this.frame = this.frame.bind(this);
         requestAnimationFrame(this.frame);
     }
 
-    load(level, progress, player, tree, selectedSeeds = this.seedSelection) {
+    resizeCanvas() {
+        this.dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+        const width = Math.round(this.logicalWidth * this.dpr);
+        const height = Math.round(this.logicalHeight * this.dpr);
+        if (this.canvas.width !== width) this.canvas.width = width;
+        if (this.canvas.height !== height) this.canvas.height = height;
+        const cssScale = this.canvas.getBoundingClientRect().width / this.logicalWidth * 1.08;
+        this.minimumTouchTarget = window.matchMedia("(orientation: portrait)").matches
+            ? 0
+            : 44 / Math.max(cssScale, 0.01);
+    }
+
+    load(level, progress, player, tree, selectedSeeds = this.seedSelection, debugRun = false) {
+        this.debugRun = debugRun;
         this.level = level;
         this.progress = progress;
         this.player = player;
@@ -102,8 +131,10 @@ export class Game {
         this.seedSelection = this.availableSeeds.filter((key) => selectedSeeds.includes(key)).slice(0, this.seedSlotLimit);
         this.plantKeys = this.seedSelection.length ? [...this.seedSelection] : this.availableSeeds.slice(0, this.seedSlotLimit);
         this.upgrades = tree?.upgrades ?? [];
-        this.seedCooldownMultiplier = this.upgrades.includes("seed_cooldown") ? 0.85 : 1;
-        this.suns = 50 + (this.upgrades.includes("starting_sun") ? 25 : 0);
+        this.seedCooldownMultiplier = BALANCE.economy.seedCooldownMultiplier
+            * (this.upgrades.includes("seed_cooldown") ? BALANCE.economy.seedCooldownUpgradeMultiplier : 1);
+        this.suns = (BALANCE.economy.startingSunByWorld[level.world_index] ?? BALANCE.economy.startingSun)
+            + (this.upgrades.includes("starting_sun") ? BALANCE.economy.startingSunUpgrade : 0);
         this.score = 0;
         this.elapsed = 0;
         this.waveIndex = 0;
@@ -126,9 +157,9 @@ export class Game {
             this.suns += amount + (this.upgrades.includes("sun_bonus") ? 5 : 0);
             this.options.onResources(this.suns);
             this.sound.playSun();
-        }, level.world_index === 1 ? 0 : level.sun_drop_seconds, this.assets, this.grid);
+        }, level.sun_drop_seconds, this.assets, this.grid);
         this.sound.setWorld(level.world_index);
-        this.sunManager.timer = 1;
+        this.sunManager.timer = BALANCE.economy.firstSkySunDelay;
         this.prepareBoardCache();
         this.state = "playing";
         this.sound.setPaused(false);
@@ -163,9 +194,13 @@ export class Game {
 
     handleKeyDown(event) {
         const target = event.target;
-        if (!["KeyF", "KeyG", "Escape", "KeyP"].includes(event.code) || event.repeat || event.ctrlKey || event.metaKey || event.altKey
+        if (!["KeyB", "KeyF", "KeyG", "Escape", "KeyP"].includes(event.code) || event.repeat || event.ctrlKey || event.metaKey || event.altKey
             || target?.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target?.tagName)) return;
-        if (event.code === "KeyF") {
+        if (event.code === "KeyB") {
+            event.preventDefault();
+            this.debugMode = !this.debugMode;
+            this.debugWavesVisible = false;
+        } else if (event.code === "KeyF") {
             event.preventDefault();
             this.toggleFps();
         } else if (event.code === "KeyG") {
@@ -263,9 +298,11 @@ export class Game {
         this.waveTimer += dt;
         if (this.waveSpawned === 0 || this.waveTimer >= (wave.spawn_interval ?? 1.35)) {
             this.waveTimer = 0;
-            if (this.waveIndex === this.level.waves.length - 1 && !this.finalWaveAnnounced) {
-                this.finalWaveAnnounced = true;
-                this.waveAnnouncement = this.level.waves.length > 4 ? "¡Última oleada!" : "¡Se acerca una oleada!";
+            if (wave.big && (this.waveIndex !== this.level.waves.length - 1 || !this.finalWaveAnnounced)) {
+                if (this.waveIndex === this.level.waves.length - 1) this.finalWaveAnnounced = true;
+                this.waveAnnouncement = this.waveIndex === this.level.waves.length - 1
+                    ? "¡Última oleada!"
+                    : "¡Se acerca una oleada grande!";
                 this.waveAnnouncementTime = 3;
                 this.sound.playWaveAlert?.();
             }
@@ -317,9 +354,15 @@ export class Game {
     }
 
     handlePointerDown(event) {
+        if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
+        if (this.activePointerId !== null) return;
+        this.activePointerId = event.pointerId;
+        if (this.canvas.setPointerCapture) this.canvas.setPointerCapture(event.pointerId);
         this.sound.unlock?.();
         const { x, y } = this.pointerToGamePoint(event);
         this.pointerPosition = { x, y };
+        this.pointerStartPoint = { x, y };
+        this.pointerStartAction = this.ui.hitTest(x, y);
         if (x < 0 || x > 800 || y < 0 || y > 500) return;
         if (this.state !== "playing") {
             this.handleUiPointer(x, y);
@@ -330,9 +373,29 @@ export class Game {
 
     pointerToGamePoint(event) {
         const rect = this.canvas.getBoundingClientRect();
-        const canvasX = (event.clientX - rect.left) * this.canvas.width / rect.width;
-        const canvasY = (event.clientY - rect.top) * this.canvas.height / rect.height;
+        const canvasX = (event.clientX - rect.left) * this.logicalWidth / rect.width;
+        const canvasY = (event.clientY - rect.top) * this.logicalHeight / rect.height;
         return { x: (canvasX - 48) / 1.08, y: canvasY / 1.08 };
+    }
+
+    handlePointerUp(event) {
+        if (event.pointerId !== this.activePointerId) return;
+        const point = this.pointerToGamePoint(event);
+        const start = this.pointerStartPoint;
+        const dragFromSeed = this.pointerStartAction?.startsWith("plant:");
+        if (dragFromSeed && start && Math.hypot(point.x - start.x, point.y - start.y) >= 12
+            && point.x >= 0 && point.x <= 800 && point.y >= 0 && point.y <= 500
+            && this.state === "playing") {
+            this.pointerPosition = point;
+            this.handleGamePointer(point.x, point.y);
+        }
+        this.clearPointer();
+    }
+
+    clearPointer() {
+        this.activePointerId = null;
+        this.pointerStartPoint = null;
+        this.pointerStartAction = null;
     }
 
     handlePointerMove(event) {
@@ -399,7 +462,7 @@ export class Game {
         plant.assets = this.assets;
         if (!this.grid.place(plant)) return;
         this.suns -= definition.cost;
-        this.seedCooldowns.set(this.selectedPlant, 5 * this.seedCooldownMultiplier);
+        this.seedCooldowns.set(this.selectedPlant, definition.recharge * this.seedCooldownMultiplier);
         this.particles.burst(plant.x, this.grid.rowGroundY(plant.row, plant.x) - 5, "#a6895b", 7);
         this.options.onResources(this.suns);
         this.options.onPlantPlaced?.(this.selectedPlant);
@@ -423,7 +486,9 @@ export class Game {
         else if (action === "continue") this.togglePause();
         else if (action === "map") this.showMap();
         else if (action === "restart") this.options.onRestart?.();
-        else if (action === "next-level") this.options.onSelectLevel?.(Math.min(400, (this.level?.id ?? 1) + 1));
+        else if (action === "next-level") {
+            this.options.onSelectLevel?.(Math.min(400, (this.level?.id ?? 1) + 1), this.debugRun);
+        }
         else if (action === "shovel" || action === "select-shovel") this.selectedPlant = this.selectedPlant === "shovel" ? null : "shovel";
         else if (action === "open:garden" || action === "open:tree" || action === "open:shop") {
             this.panelReturnState = this.state;
@@ -449,8 +514,18 @@ export class Game {
         else if (action === "toggle-sound") this.sound.toggle();
         else if (action === "toggle-music") this.options.onToggleMusic?.();
         else if (action === "toggle-turbo") this.toggleTurbo();
+        else if (action === "fullscreen") this.toggleFullscreen();
         else if (action === "toggle-default-turbo") this.options.onToggleDefaultTurbo?.();
         else if (action === "toggle-fps") this.toggleFps();
+        else if (action === "debug:suns") {
+            this.suns += 500;
+            this.options.onResources(this.suns);
+        } else if (action === "debug:next-level") {
+            const nextLevel = Math.min(400, (this.level?.id ?? this.progress?.current_level ?? 1) + 1);
+            this.options.onSelectLevel?.(nextLevel, true);
+        } else if (action === "debug:waves") {
+            this.debugWavesVisible = !this.debugWavesVisible;
+        }
         else if (action.startsWith("volume:")) {
             const [, channel, direction] = action.split(":");
             const change = direction === "up" ? 0.05 : -0.05;
@@ -493,6 +568,19 @@ export class Game {
         return this.fpsEnabled;
     }
 
+    toggleFullscreen() {
+        const operation = document.fullscreenElement
+            ? document.exitFullscreen?.()
+            : this.canvas.parentElement?.requestFullscreen?.();
+        if (!operation) {
+            this.options.onStatus("La pantalla completa no está disponible en este navegador.");
+            return;
+        }
+        operation.catch((error) => {
+            this.options.onStatus(error instanceof Error ? error.message : "No se pudo cambiar a pantalla completa.");
+        });
+    }
+
     setUnlockedPlants(inventory) {
         this.plantKeys = ["sunflower", "peashooter"];
         for (const item of inventory ?? []) {
@@ -533,10 +621,10 @@ export class Game {
 
     draw(timestamp) {
         const context = this.context;
-        context.setTransform(1, 0, 0, 1, 0, 0);
+        context.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
         context.fillStyle = "#13231a";
-        context.fillRect(0, 0, this.canvas.width, this.canvas.height);
-        context.setTransform(1.08, 0, 0, 1.08, 48, 0);
+        context.fillRect(0, 0, this.logicalWidth, this.logicalHeight);
+        context.setTransform(this.dpr * 1.08, 0, 0, this.dpr * 1.08, 48 * this.dpr, 0);
         this.ui.areas = [];
         if (["menu", "map", "seeds", "options", "garden", "tree", "shop"].includes(this.state)) {
             this.ui.draw(context);
@@ -839,8 +927,12 @@ export class Game {
         this.state = "destroyed";
         this.canvas.removeEventListener("pointerdown", this.onPointerDown);
         this.canvas.removeEventListener("pointermove", this.onPointerMove);
+        this.canvas.removeEventListener("pointerup", this.onPointerUp);
+        this.canvas.removeEventListener("pointercancel", this.onPointerCancel);
         this.canvas.removeEventListener("pointerleave", this.onPointerLeave);
+        window.removeEventListener("resize", this.resizeCanvas);
         window.removeEventListener("keydown", this.onKeyDown);
+        window.removeEventListener("blur", this.onWindowBlur);
         document.removeEventListener("visibilitychange", this.onVisibilityChange);
     }
 }

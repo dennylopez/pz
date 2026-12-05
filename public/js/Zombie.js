@@ -1,3 +1,5 @@
+import { BALANCE } from "./balance.js?v=1";
+
 const ZOMBIE_SPRITES = {
     basic: "zombie_basic.png",
     cone: "zombie_cone.png",
@@ -20,29 +22,13 @@ export class Zombie {
         this.grid = grid;
         this.x = grid.left + grid.width + 20;
         this.y = grid.rowCenterY(row, this.x);
-        this.baseSpeed = kind === "gargantuar" ? 8
-            : kind === "football" ? 20
-            : kind === "balloon" ? 19
-                : kind === "catapult" ? 12
-                : kind === "miner" ? 24
-                    : kind === "dolphin" ? 28
-            : kind === "pole" ? 22
-                : kind === "snorkel" ? 17 : 14 + Math.random() * 4;
-        this.speed = this.baseSpeed * speedMultiplier * (1 + level * 0.0007);
-        const health = kind === "gargantuar" ? 4200
-            : kind === "football" ? 1400
-            : kind === "balloon" ? 260
-                : kind === "catapult" ? 1100
-                : kind === "miner" ? 340
-                    : kind === "bucket" ? 900
-            : kind === "dolphin" ? 360
-                : kind === "cone" ? 500
-                    : kind === "pole" ? 380
-                        : kind === "snorkel" ? 280 : 200;
-        this.health = health * hpMultiplier;
+        const definition = BALANCE.zombies[kind] ?? BALANCE.zombies.basic;
+        this.baseSpeed = definition.speedMin
+            + Math.random() * (definition.speedMax - definition.speedMin);
+        this.speed = this.baseSpeed * speedMultiplier;
+        this.health = definition.health * hpMultiplier;
         this.maxHealth = this.health;
-        this.attack = kind === "gargantuar" ? 90
-            : kind === "football" ? 50 : kind === "pole" ? 24 : 20;
+        this.attack = definition.damage;
         this.color = kind === "gargantuar" ? "#716d5f"
             : kind === "football" ? "#4c5a35"
             : kind === "bucket" ? "#aeb6bd" : kind === "cone" ? "#ee8d31" : "#8d9f80";

@@ -6,6 +6,7 @@ header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: strict-origin-when-cross-origin');
 header('Cache-Control: no-store');
 
+require_once __DIR__ . '/config/config.php';
 require_once __DIR__ . '/classes/Player.php';
 require_once __DIR__ . '/classes/LevelManager.php';
 require_once __DIR__ . '/classes/ZenGarden.php';
@@ -21,8 +22,7 @@ function respond(int $status, array $payload): void
 }
 
 $path = parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/';
-$scriptDirectory = str_replace('\\', '/', dirname((string) ($_SERVER['SCRIPT_NAME'] ?? '/index.php')));
-$scriptDirectory = rtrim($scriptDirectory, '/');
+$scriptDirectory = appConfig()['base_url'];
 if ($scriptDirectory !== '' && $scriptDirectory !== '/' && str_starts_with($path, $scriptDirectory)) {
     $path = substr($path, strlen($scriptDirectory));
 }
@@ -89,7 +89,8 @@ try {
             throw new InvalidArgumentException('El nivel solicitado no es válido.');
         }
         $level = $levels->getLevel((int) $levelNumber);
-        if ((int) $levelNumber > (int) $progress['current_level']) {
+        $debugLevel = ($_GET['debug'] ?? '') === '1';
+        if ((int) $levelNumber > (int) $progress['current_level'] && !$debugLevel) {
             throw new InvalidArgumentException('Ese nivel todavía está bloqueado.');
         }
         respond(200, ['ok' => true, 'data' => ['level' => $level, 'progress' => $progress]]);

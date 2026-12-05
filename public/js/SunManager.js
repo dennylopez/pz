@@ -1,5 +1,7 @@
+import { BALANCE } from "./balance.js?v=1";
+
 export class SunManager {
-    constructor(onCollect, secondsPerDrop = 8, assets = null, grid = null) {
+    constructor(onCollect, secondsPerDrop = BALANCE.economy.skySunIntervalByWorld[0], assets = null, grid = null) {
         this.onCollect = onCollect;
         this.secondsPerDrop = secondsPerDrop;
         this.assets = assets;
@@ -24,7 +26,12 @@ export class SunManager {
             this.timer += dt;
             if (this.timer >= this.secondsPerDrop) {
                 this.timer = 0;
-                this.addSun(this.grid.left + Math.random() * this.grid.width, -12);
+                this.addSun(
+                    this.grid.left + Math.random() * this.grid.width,
+                    -12,
+                    true,
+                    BALANCE.economy.skySunValue,
+                );
             }
         }
         for (const sun of this.suns) {
@@ -59,7 +66,8 @@ export class SunManager {
 
     collectAt(x, y) {
         const sun = [...this.suns].reverse().find(
-            (item) => !item.dead && !item.collecting && Math.hypot(item.x - x, item.y - y) < 26,
+            (item) => !item.dead && !item.collecting
+                && Math.hypot(item.x - x, item.y - y) < BALANCE.economy.sunCollectionRadius,
         );
         if (!sun) return false;
         sun.collecting = true;

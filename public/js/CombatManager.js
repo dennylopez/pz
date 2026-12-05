@@ -1,7 +1,9 @@
+import { BALANCE } from "./balance.js?v=1";
+
 export class CombatManager {
     update(game, dt) {
         for (const pea of game.peas) {
-            pea.update(dt, game.canvas.width);
+            pea.update(dt, game.logicalWidth);
             const target = game.zombies.find(
                 (zombie) => !zombie.dead && zombie.row === pea.row && Math.abs(zombie.x - pea.x) < 19,
             );
@@ -28,10 +30,10 @@ export class CombatManager {
         game.peas = game.peas.filter((pea) => !pea.dead);
 
         for (const plant of game.grid.plants()) {
-            if (plant.type === "cherrybomb" && plant.age >= 0.6 && plant.health > 0) {
+            if (plant.type === "cherrybomb" && plant.age >= BALANCE.plants.cherrybomb.fuseTime && plant.health > 0) {
                 for (const target of game.zombies) {
                     if (target.dead || Math.abs(target.row - plant.row) > 1 || Math.abs(target.x - plant.x) > 115) continue;
-                    target.takeDamage(target.health + 1);
+                    target.takeDamage(BALANCE.plants.cherrybomb.damage);
                     game.particles.burst(target.x, target.y, "#f36a35", 20);
                     game.addScore(100);
                 }
@@ -47,8 +49,8 @@ export class CombatManager {
                 && zombie.x <= plant.x + 42,
             );
             if (!target) continue;
-            target.takeDamage(target.health + 1);
-            plant.cooldown = 10;
+            target.takeDamage(plant.definition.damage);
+            plant.cooldown = plant.definition.digestionTime;
             plant.setState("DIGESTING");
             game.particles.burst(target.x, target.y, target.color, 16);
             game.addScore(100);
@@ -69,7 +71,7 @@ export class CombatManager {
                     game.particles.burst(plant.x, plant.y, "#f5a43a", 26);
                     for (const nearby of game.zombies) {
                         if (!nearby.dead && nearby.row === plant.row && Math.abs(nearby.x - plant.x) < 100) {
-                            nearby.takeDamage(700);
+                            nearby.takeDamage(BALANCE.plants.potato.damage);
                         }
                     }
                     plant.health = 0;
@@ -80,7 +82,7 @@ export class CombatManager {
                 zombie.state = "EATING";
                 zombie.target = plant;
                 plant.biteShake = Math.max(plant.biteShake, 0.14);
-                if (zombie.attackTimer >= 0.75) {
+                if (zombie.attackTimer >= BALANCE.zombieBaseAttackInterval) {
                     plant.health -= zombie.attack;
                     zombie.attackTimer = 0;
                     game.particles.burst(plant.x + 8, plant.y, "#84bb61", 2);
@@ -91,7 +93,6 @@ export class CombatManager {
                 zombie.target = null;
             }
         }
-
         for (const zombie of game.zombies) zombie.update(dt, game);
         for (const plant of game.grid.plants()) {
             if (plant.health <= 0) {

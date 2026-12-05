@@ -1,4 +1,4 @@
-import { Plant } from "./Plant.js";
+import { Plant } from "./Plant.js?v=3";
 
 const WORLD_NAMES = ["Día", "Noche", "Piscina", "Niebla", "Tejado"];
 const DIFFICULTIES = ["Fácil", "Medio", "Difícil", "Profesional"];
@@ -13,6 +13,19 @@ export class CanvasUI {
         return [...this.areas].reverse().find(
             (area) => x >= area.x && x <= area.x + area.width && y >= area.y && y <= area.y + area.height,
         )?.action ?? null;
+    }
+
+    registerArea(x, y, width, height, action) {
+        const minimum = this.game.minimumTouchTarget;
+        const hitWidth = Math.max(width, minimum);
+        const hitHeight = Math.max(height, minimum);
+        this.areas.push({
+            x: x - (hitWidth - width) / 2,
+            y: y - (hitHeight - height) / 2,
+            width: hitWidth,
+            height: hitHeight,
+            action,
+        });
     }
 
     button(context, label, x, y, width, height, action, selected = false, disabled = false) {
@@ -35,7 +48,7 @@ export class CanvasUI {
         context.textBaseline = "middle";
         context.font = `bold ${width < 90 ? 11 : 15}px system-ui`;
         context.fillText(label, x + width / 2, y + height / 2 + offset, width - 12);
-        if (!disabled) this.areas.push({ x, y, width, height, action });
+        if (!disabled) this.registerArea(x, y, width, height, action);
     }
 
     panel(context, title) {
@@ -68,6 +81,8 @@ export class CanvasUI {
         else if (this.game.state === "won") this.drawResult(context, true);
         else if (this.game.state === "lost") this.drawResult(context, false);
         else this.drawHud(context);
+        if (this.game.debugMode) this.drawDebugPanel(context);
+        this.drawFullscreenButton(context);
     }
 
     drawBackdrop(context) {
@@ -503,7 +518,10 @@ export class CanvasUI {
             }
             if (cooldown > 0) {
                 context.fillStyle = "rgb(37 42 39 / 62%)";
-                const cooldownHeight = 64 * Math.min(1, cooldown / (5 * game.seedCooldownMultiplier));
+                const cooldownHeight = 64 * Math.min(
+                    1,
+                    cooldown / (definition.recharge * game.seedCooldownMultiplier),
+                );
                 context.fillRect(x, 79 - cooldownHeight, 60, cooldownHeight);
             }
             context.fillStyle = !affordable || cooldown > 0 ? "#fff0bc" : "#443724";
@@ -517,7 +535,7 @@ export class CanvasUI {
                 context.lineWidth = 3;
                 context.strokeRect(x + 1, 16, 58, 62);
             }
-            this.areas.push({ x, y: 15, width: 60, height: 64, action: `plant:${key}` });
+            this.registerArea(x, 15, 60, 64, `plant:${key}`);
         });
         context.fillStyle = game.selectedPlant === "shovel" ? "#e1bc64" : "#eee3c5";
         context.fillRect(shovelX, 15, 48, 64);
@@ -541,7 +559,7 @@ export class CanvasUI {
         context.restore();
         context.font = "10px system-ui";
         context.fillText("Quitar", shovelX + 24, 67);
-        this.areas.push({ x: shovelX, y: 15, width: 48, height: 64, action: "shovel" });
+        this.registerArea(shovelX, 15, 48, 64, "shovel");
 
         this.button(context, "Menú", 714, 13, 75, 38, "pause");
         const waves = game.level?.waves ?? [];
@@ -601,6 +619,57 @@ export class CanvasUI {
         if (level <= 200) return 2 + Math.floor((level - 101) / 50);
         if (level <= 300) return 4;
         return Math.floor(((level - 301) % 100) / 20);
+    }
+
+    drawDebugPanel(context) {
+        const x = 20;
+        const y = 104;
+        context.fillStyle = "rgb(24 27 23 / 92%)";
+        context.fillRect(x, y, 246, 94);
+        context.strokeStyle = "#e5bd51";
+        context.lineWidth = 2;
+        context.strokeRect(x, y, 246, 94);
+        context.fillStyle = "#fff0bc";
+        context.textAlign = "left";
+        context.font = "bold 14px system-ui";
+        context.fillText("Depuración · B", x + 12, y + 20);
+        this.button(context, "+500 soles", x + 12, y + 32, 104, 34, "debug:suns");
+        this.button(context, "Saltar nivel", x + 128, y + 32, 104, 34, "debug:next-level");
+        this.button(context, "Oleadas", x + 70, y + 71, 104, 30, "debug:waves", this.game.debugWavesVisible);
+
+        if (!this.game.debugWavesVisible) return;
+        const waves = this.game.level?.waves ?? [];
+        if (waves.length === 0) return;
+        const tableX = 284;
+        const tableY = 104;
+        const tableHeight = 40 + waves.length * 22;
+        context.fillStyle = "rgb(24 27 23 / 94%)";
+        context.fillRect(tableX, tableY, 488, tableHeight);
+        context.strokeStyle = "#e5bd51";
+        context.strokeRect(tableX, tableY, 488, tableHeight);
+        context.fillStyle = "#fff0bc";
+        context.font = "bold 12px system-ui";
+        context.fillText(`Nivel ${this.game.level.id} · Oleadas`, tableX + 12, tableY + 18);
+        waves.forEach((wave, index) => {
+            context.font = "11px system-ui";
+            context.fillText(
+                `${index + 1}. ${wave.at}s · ${wave.count} zombis · ${wave.spawn_interval.toFixed(2)}s${wave.big ? " · GRANDE" : ""}`,
+                tableX + 12,
+                tableY + 38 + index * 22,
+            );
+        });
+    }
+
+    drawFullscreenButton(context) {
+        this.button(
+            context,
+            document.fullscreenElement ? "Salir FS" : "Pantalla",
+            620,
+            13,
+            86,
+            38,
+            "fullscreen",
+        );
     }
 
     zombieTypesForLevel(level) {

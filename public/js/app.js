@@ -1,6 +1,6 @@
-import { Game } from "./Game.js?v=4";
+import { Game } from "./Game.js?v=6";
 import { SoundManager } from "./SoundManager.js?v=2";
-import { AssetLoader } from "./AssetLoader.js";
+import { AssetLoader } from "./AssetLoader.js?v=2";
 
 const API_BASE = window.location.pathname.replace(/\/index\.php$/, "").replace(/\/$/, "");
 const apiUrl = (endpoint) => `${API_BASE || "."}/${endpoint.replace(/^\/+/, "")}`;
@@ -17,6 +17,7 @@ let playerData;
 let treeData;
 let progressData;
 let preparedLevel;
+let debugLevel = false;
 
 async function request(endpoint, options = {}) {
     const response = await fetch(apiUrl(endpoint), {
@@ -56,11 +57,13 @@ function updateResources(suns) {
     if (game) game.suns = suns;
 }
 
-async function startLevel(levelNumber) {
+async function startLevel(levelNumber, isDebug = false) {
     setStatus("Preparando el jardín...");
     try {
+        debugLevel = isDebug;
+        const debugQuery = isDebug ? "&debug=1" : "";
         const [levelData, player, tree] = await Promise.all([
-            request(`api/levels?level=${encodeURIComponent(levelNumber)}`),
+            request(`api/levels?level=${encodeURIComponent(levelNumber)}${debugQuery}`),
             request("api/player"),
             request("api/tree"),
         ]);
@@ -83,10 +86,11 @@ async function startLevel(levelNumber) {
 
 async function restartLevel() {
     const seeds = [...game.plantKeys];
+    const debugQuery = debugLevel ? "&debug=1" : "";
     setStatus("Reiniciando el jardín...");
     try {
         const [levelData, player, tree] = await Promise.all([
-            request(`api/levels?level=${encodeURIComponent(currentLevel)}`),
+            request(`api/levels?level=${encodeURIComponent(currentLevel)}${debugQuery}`),
             request("api/player"),
             request("api/tree"),
         ]);
@@ -96,7 +100,7 @@ async function restartLevel() {
         treeData = tree;
         progressData = levelData.progress;
         preparedLevel = levelData;
-        game.load(levelData.level, levelData.progress, player, tree, seeds);
+        game.load(levelData.level, levelData.progress, player, tree, seeds, debugLevel);
     } catch (error) {
         setStatus(error instanceof Error ? error.message : "No se pudo reiniciar el nivel.");
         showToast("No se pudo reiniciar el nivel. Comprueba la conexión.");
@@ -104,6 +108,10 @@ async function restartLevel() {
 }
 
 async function finishLevel(won, score) {
+    if (debugLevel) {
+        setStatus(won ? "Nivel de depuración completado; no se guardó el progreso." : "Derrota de depuración; no se guardó el progreso.");
+        return;
+    }
     if (won && campaignComplete) {
         setStatus("¡Has conquistado los 400 niveles!");
         return;
@@ -200,7 +208,7 @@ game = new Game(canvas, {
     onRestart: restartLevel,
     onPlayLevel: (seeds) => {
         if (!preparedLevel || !playerData || !treeData) throw new Error("No se preparó el nivel antes de jugar.");
-        game.load(preparedLevel.level, preparedLevel.progress, playerData, treeData, seeds);
+        game.load(preparedLevel.level, preparedLevel.progress, playerData, treeData, seeds, debugLevel);
     },
     isMusicEnabled: () => sound.musicEnabled,
     onToggleMusic: () => sound.toggleMusic(),

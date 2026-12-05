@@ -1,3 +1,5 @@
+import { BALANCE } from "./balance.js?v=1";
+
 export class Pea {
     constructor(x, y, row, frozen = false, damageBonus = false, slowBonus = false, assets = null, trajectory = null) {
         this.x = x;
@@ -7,8 +9,9 @@ export class Pea {
         this.row = row;
         this.assets = assets;
         this.frozen = frozen;
-        this.speed = 300;
-        this.damage = damageBonus ? 30 : 25;
+        this.speed = BALANCE.projectileSpeed;
+        this.damage = (trajectory?.damage ?? BALANCE.plants.peashooter.damage)
+            + (damageBonus ? BALANCE.peaDamageUpgrade : 0);
         this.slowBonus = slowBonus;
         this.dead = false;
         this.age = 0;

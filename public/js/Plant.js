@@ -1,21 +1,23 @@
+import { BALANCE } from "./balance.js?v=1";
+
 export class Plant {
     static TYPES = {
-        sunflower: { name: "Girasol", icon: "🌻", asset: "sunflower.png", cost: 50, health: 300, color: "#f5c84c" },
-        sunshroom: { name: "Seta Solar", icon: "🍄", asset: "sun_shroom.png", cost: 25, health: 180, color: "#a784bd" },
-        peashooter: { name: "Lanzaguisantes", icon: "🌱", asset: "peashooter.png", cost: 100, health: 300, color: "#57a64b" },
-        gatlingpea: { name: "Guisantralladora", icon: "🌿", asset: "gatling_pea.png", cost: 250, health: 300, color: "#478c3b" },
-        lilypad: { name: "Nenúfar", icon: "🪷", asset: "lily_pad.png", cost: 25, health: 500, color: "#66a84d" },
-        flowerpot: { name: "Maceta", icon: "🪴", asset: "flower_pot.png", cost: 25, health: 700, color: "#a87043" },
-        wallnut: { name: "Nuez", icon: "🥔", asset: "wallnut.png", cost: 50, health: 4000, color: "#9b6844" },
-        potato: { name: "Papapum", icon: "🥔", asset: "potato_mine.png", cost: 25, health: 300, color: "#c69054" },
-        snowpea: { name: "Hielo", icon: "❄️", asset: "snow_pea.png", cost: 175, health: 300, color: "#63c9e8" },
-        puffshroom: { name: "Seta", icon: "🍄", asset: "puff_shroom.png", cost: 0, health: 180, color: "#a784bd" },
-        repeater: { name: "Repetidora", icon: "🌱", asset: "repeater.png", cost: 200, health: 300, color: "#478c3b" },
-        cabbagepult: { name: "Coltapulta", icon: "🥬", asset: "cabbage_pult.png", cost: 100, health: 300, color: "#6da34b" },
-        cornpult: { name: "Maíz-pulta", icon: "🌽", asset: "corn_pult.png", cost: 100, health: 300, color: "#e5bd45" },
-        melonpult: { name: "Melonpulta", icon: "🍉", asset: "melon_pult.png", cost: 300, health: 300, color: "#4b9d4e" },
-        chomper: { name: "Carnívora", icon: "🪴", asset: "chomper.png", cost: 150, health: 300, color: "#8a4baf" },
-        cherrybomb: { name: "Cereza", icon: "🍒", asset: "cherry_bomb.png", cost: 150, health: 300, color: "#c92a2a" }
+        sunflower: { name: "Girasol", icon: "🌻", asset: "sunflower.png", ...BALANCE.plants.sunflower, color: "#f5c84c" },
+        sunshroom: { name: "Seta Solar", icon: "🍄", asset: "sun_shroom.png", ...BALANCE.plants.sunshroom, color: "#a784bd" },
+        peashooter: { name: "Lanzaguisantes", icon: "🌱", asset: "peashooter.png", ...BALANCE.plants.peashooter, color: "#57a64b" },
+        gatlingpea: { name: "Guisantralladora", icon: "🌿", asset: "gatling_pea.png", ...BALANCE.plants.gatlingpea, color: "#478c3b" },
+        lilypad: { name: "Nenúfar", icon: "🪷", asset: "lily_pad.png", ...BALANCE.plants.lilypad, color: "#66a84d" },
+        flowerpot: { name: "Maceta", icon: "🪴", asset: "flower_pot.png", ...BALANCE.plants.flowerpot, color: "#a87043" },
+        wallnut: { name: "Nuez", icon: "🥔", asset: "wallnut.png", ...BALANCE.plants.wallnut, color: "#9b6844" },
+        potato: { name: "Papapum", icon: "🥔", asset: "potato_mine.png", ...BALANCE.plants.potato, color: "#c69054" },
+        snowpea: { name: "Hielo", icon: "❄️", asset: "snow_pea.png", ...BALANCE.plants.snowpea, color: "#63c9e8" },
+        puffshroom: { name: "Seta", icon: "🍄", asset: "puff_shroom.png", ...BALANCE.plants.puffshroom, color: "#a784bd" },
+        repeater: { name: "Repetidora", icon: "🌱", asset: "repeater.png", ...BALANCE.plants.repeater, color: "#478c3b" },
+        cabbagepult: { name: "Coltapulta", icon: "🥬", asset: "cabbage_pult.png", ...BALANCE.plants.cabbagepult, color: "#6da34b" },
+        cornpult: { name: "Maíz-pulta", icon: "🌽", asset: "corn_pult.png", ...BALANCE.plants.cornpult, color: "#e5bd45" },
+        melonpult: { name: "Melonpulta", icon: "🍉", asset: "melon_pult.png", ...BALANCE.plants.melonpult, color: "#4b9d4e" },
+        chomper: { name: "Carnívora", icon: "🪴", asset: "chomper.png", ...BALANCE.plants.chomper, color: "#8a4baf" },
+        cherrybomb: { name: "Cereza", icon: "🍒", asset: "cherry_bomb.png", ...BALANCE.plants.cherrybomb, color: "#c92a2a" }
     };
 
     constructor(type, row, column, grid, upgrades = [], assets = null) {
@@ -73,10 +75,10 @@ export class Plant {
 
         if (this.type === "sunflower" || this.type === "sunshroom") {
             this.cooldown += dt;
-            const productionInterval = this.type === "sunshroom" ? 20 : 24;
+            const productionInterval = this.definition.productionInterval;
             if (this.cooldown >= productionInterval) {
                 this.cooldown -= productionInterval;
-                game?.sunManager?.addSun(this.x, this.y - 20, false, 25);
+                game?.sunManager?.addSun(this.x, this.y - 20, false, this.definition.productionValue);
             }
             this.setState(zombieInLane ? "ALERT" : "IDLE");
         } else if (this.type === "chomper") {
@@ -85,7 +87,7 @@ export class Plant {
         } else if (["peashooter", "gatlingpea", "puffshroom", "snowpea", "repeater", "cabbagepult", "cornpult", "melonpult"].includes(this.type)) {
             const releaseDuration = 0.07;
             const recoilDuration = 0.15;
-            const attackInterval = this.type === "gatlingpea" ? 2.2 : this.type === "repeater" ? 1.8 : 1.45;
+            const attackInterval = this.definition.attackInterval;
             const chargeDuration = 0.2;
 
             if (zombieInLane) this.cooldown += dt;
@@ -117,7 +119,7 @@ export class Plant {
             this.setState(zombieInLane ? "ALERT" : "IDLE");
         }
 
-        if (this.type === "potato" && !this.armed && this.age >= 8) {
+        if (this.type === "potato" && !this.armed && this.age >= this.definition.armTime) {
             this.armed = true;
         }
     }
@@ -147,7 +149,11 @@ export class Plant {
                 game.upgrades?.includes("pea_damage") ?? false,
                 game.upgrades?.includes("slow_bonus") ?? false,
                 this.assets,
-                { ...trajectory, delaySeconds: shot * 0.12 },
+                {
+                    ...trajectory,
+                    damage: BALANCE.plants[this.type].damage,
+                    delaySeconds: shot * 0.12,
+                },
             ));
         }
         game.sound?.playShot(this.type === "snowpea");
