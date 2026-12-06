@@ -1,0 +1,107 @@
+{
+  "cabbage_pult": {
+    "file": "public/assets/frames/cabbage_pult.png",
+    "frames": 4,
+    "frameWidth": 256,
+    "frameHeight": 256,
+    "anchor": "bottom-center"
+  },
+  "cherry_bomb": {
+    "file": "public/assets/frames/cherry_bomb.png",
+    "frames": 4,
+    "frameWidth": 256,
+    "frameHeight": 256,
+    "anchor": "bottom-center"
+  },
+  "chomper": {
+    "file": "public/assets/frames/chomper.png",
+    "frames": 4,
+    "frameWidth": 256,
+    "frameHeight": 256,
+    "anchor": "bottom-center"
+  },
+  "corn_pult": {
+    "file": "public/assets/frames/corn_pult.png",
+    "frames": 4,
+    "frameWidth": 256,
+    "frameHeight": 256,
+    "anchor": "bottom-center"
+  },
+  "flower_pot": {
+    "file": "public/assets/frames/flower_pot.png",
+    "frames": 4,
+    "frameWidth": 256,
+    "frameHeight": 256,
+    "anchor": "bottom-center"
+  },
+  "jalapeno": {
+    "file": "public/assets/frames/jalapeno.png",
+    "frames": 4,
+    "frameWidth": 256,
+    "frameHeight": 256,
+    "anchor": "bottom-center"
+  },
+  "lily_pad": {
+    "file": "public/assets/frames/lily_pad.png",
+    "frames": 4,
+    "frameWidth": 256,
+    "frameHeight": 256,
+    "anchor": "bottom-center"
+  },
+  "melon_pult": {
+    "file": "public/assets/frames/melon_pult.png",
+    "frames": 4,
+    "frameWidth": 256,
+    "frameHeight": 256,
+    "anchor": "bottom-center"
+  },
+  "peashooter": {
+    "file": "public/assets/frames/peashooter.png",
+    "frames": 4,
+    "frameWidth": 256,
+    "frameHeight": 256,
+    "anchor": "bottom-center"
+  },
+  "potato_mine": {
+    "file": "public/assets/frames/potato_mine.png",
+    "frames": 4,
+    "frameWidth": 256,
+    "frameHeight": 256,
+    "anchor": "bottom-center"
+  },
+  "wallnut": {
+    "file": "public/assets/frames/wallnut.png",
+    "frames": 4,
+    "frameWidth": 256,
+    "frameHeight": 256,
+    "anchor": "bottom-center"
+  },
+  "zombie_bucket_walk": {
+    "file": "public/assets/frames/zombie_bucket_walk.png",
+    "frames": 4,
+    "frameWidth": 256,
+    "frameHeight": 256,
+    "anchor": "bottom-center"
+  },
+  "zombie_cone_walk": {
+    "file": "public/assets/frames/zombie_cone_walk.png",
+    "frames": 4,
+    "frameWidth": 256,
+    "frameHeight": 256,
+    "anchor": "bottom-center"
+  },
+  "zombie_eat": {
+    "file": "public/assets/frames/zombie_eat.png",
+    "frames": 4,
+    "frameWidth": 256,
+    "frameHeight": 256,
+    "anchor": "bottom-center"
+  },
+  "zombie_walk": {
+    "file": "public/assets/frames/zombie_walk.png",
+    "frames": 4,
+    "frameWidth": 256,
+    "frameHeight": 256,
+    "anchor": "bottom-center"
+  }
+}
