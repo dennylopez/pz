@@ -1,11 +1,11 @@
 import { Grid } from "./Grid.js?v=4";
-import { Plant } from "./Plant.js?v=3";
-import { CanvasUI } from "./CanvasUI.js?v=6";
+import { Plant } from "./Plant.js?v=4";
+import { CanvasUI } from "./CanvasUI.js?v=7";
 import { WallNut } from "./WallNut.js";
 import { PotatoMine } from "./PotatoMine.js";
 import { SnowPea } from "./SnowPea.js";
 import { Pea } from "./Pea.js?v=3";
-import { Zombie } from "./Zombie.js?v=4";
+import { Zombie } from "./Zombie.js?v=5";
 import { BucketheadZombie } from "./BucketheadZombie.js";
 import { PoleVaultingZombie } from "./PoleVaultingZombie.js";
 import { LawnMower } from "./LawnMower.js?v=6";
@@ -498,6 +498,7 @@ export class Game {
             this.options.onSelectLevel?.(Math.min(400, (this.level?.id ?? 1) + 1), this.debugRun);
         }
         else if (action === "shovel" || action === "select-shovel") this.selectedPlant = this.selectedPlant === "shovel" ? null : "shovel";
+        else if (action === "open:gallery") this.state = "gallery";
         else if (action === "open:garden" || action === "open:tree" || action === "open:shop") {
             this.panelReturnState = this.state;
             this.panelData = null;
@@ -634,7 +635,7 @@ export class Game {
         context.fillRect(0, 0, this.logicalWidth, this.logicalHeight);
         context.setTransform(this.dpr * 1.08, 0, 0, this.dpr * 1.08, 48 * this.dpr, 0);
         this.ui.areas = [];
-        if (["menu", "map", "seeds", "options", "garden", "tree", "shop"].includes(this.state)) {
+        if (["menu", "map", "seeds", "options", "garden", "tree", "shop", "gallery"].includes(this.state)) {
             this.ui.draw(context);
             return;
         }

@@ -45,6 +45,8 @@ export class Zombie {
         this.pendingArm = false;
         this.pendingHead = false;
         this.jumped = false;
+        this.walkDistance = 0;
+        this.animationTime = 0;
     }
 
     get hp() {
@@ -116,6 +118,7 @@ export class Zombie {
             this.dyingFor += dt;
             return;
         }
+        this.animationTime += dt;
         this.hitFlash = Math.max(0, this.hitFlash - dt);
         this.frozenFor = Math.max(0, this.frozenFor - dt);
         if (this.frozenFor === 0) this.status = "NORMAL";
@@ -124,7 +127,9 @@ export class Zombie {
         } else {
             this.state = "WALKING";
             this.target = null;
-            this.x -= this.speed * (this.frozenFor > 0 ? 0.5 : 1) * dt;
+            const distance = this.speed * (this.frozenFor > 0 ? 0.5 : 1) * dt;
+            this.x -= distance;
+            this.walkDistance += distance;
             this.y = this.grid.rowCenterY(this.row, this.x);
         }
     }
@@ -173,22 +178,33 @@ export class Zombie {
     draw(context, time) {
         if (this.dead && this.dyingFor >= 1.2) return;
         const groundY = this.grid.rowGroundY(this.row, this.x) - 4;
-        const gait = this.state === "WALKING" ? Math.sin(time / 120 + this.row) : 0;
+        const hasWalkStrip = !this.dead && ["basic", "cone", "bucket"].includes(this.kind);
+        const gaitCycle = Math.max(1, this.grid.cellWidth * 0.6);
+        const gait = this.state === "WALKING"
+            ? hasWalkStrip ? Math.sin(this.walkDistance / gaitCycle * Math.PI * 2) : Math.sin(time / 120 + this.row)
+            : 0;
         const rotation = this.dead
             ? -0.75
             : this.state === "EATING"
-                ? -0.07 + Math.sin(time / 75) * 0.045
-                : gait * (3 * Math.PI / 180);
-        const hipScale = this.state === "WALKING" ? 1 + Math.abs(gait) * 0.012 : 1;
+                ? -0.07 + Math.sin(hasWalkStrip ? this.animationTime * 8 : time / 75) * (hasWalkStrip ? 0.025 : 0.045)
+                : gait * (1.5 * Math.PI / 180);
+        const hipScale = this.state === "WALKING" ? 1 + Math.abs(gait) * (hasWalkStrip ? 0.005 : 0.012) : 1;
         const spriteName = this.dead
             ? "zombie_body_collapse.png"
-            : this.armLost
+            : this.armLost && !["basic", "cone", "bucket"].includes(this.kind)
                 ? "zombie_walk_arm_lost.png"
                 : ZOMBIE_SPRITES[this.kind] ?? ZOMBIE_SPRITES.basic;
         const sprite = this.assets?.get(spriteName);
         const gargantuar = this.kind === "gargantuar";
-        const spriteHeight = this.grid.cellHeight * (gargantuar ? 1.8 : 1.25);
-        const spriteWidth = spriteHeight * (gargantuar ? 110 / 138 : 72 / 96);
+        const usesWalkSheet = hasWalkStrip && !gargantuar;
+        const spriteKey = usesWalkSheet
+            ? this.state === "EATING" ? "zombie_eat"
+                : this.kind === "cone" && !this.armLost ? "zombie_cone_walk"
+                    : this.kind === "bucket" && !this.armLost ? "zombie_bucket_walk" : "zombie_walk"
+            : null;
+        const spriteSheet = this.assets?.spriteSheet;
+        const spriteHeight = this.grid.cellHeight * (gargantuar ? 1.8 : spriteKey ? 1.35 : 1.25);
+        const spriteWidth = spriteHeight * (spriteKey ? 1 : gargantuar ? 110 / 138 : 72 / 96);
 
         context.save();
         context.fillStyle = "rgb(40 43 31 / 18%)";
@@ -199,7 +215,18 @@ export class Zombie {
         context.translate(this.x, groundY);
         context.rotate(rotation);
         context.scale(1, hipScale);
-        if (sprite?.width > 0 && sprite?.height > 0) {
+        const frameIndex = this.state === "EATING"
+            ? Math.floor(this.animationTime * 8) % 4
+            : Math.floor(this.walkDistance / gaitCycle * 4) % 4;
+        const sheetDrawn = spriteKey && spriteSheet?.draw(
+            context,
+            spriteKey,
+            frameIndex,
+            0,
+            0,
+            spriteHeight,
+        );
+        if (!sheetDrawn && sprite?.width > 0 && sprite?.height > 0) {
             const spriteX = -spriteWidth / 2;
             const spriteY = -spriteHeight;
             context.drawImage(sprite, spriteX, spriteY, spriteWidth, spriteHeight);
@@ -211,7 +238,7 @@ export class Zombie {
                     context.globalAlpha = this.dead ? Math.max(0, 1 - this.dyingFor / 1.2) : 1;
                 }
             }
-        } else {
+        } else if (!sheetDrawn) {
             context.scale(this.grid.cellHeight / 80, this.grid.cellHeight / 80);
             this.drawFallback(context);
         }

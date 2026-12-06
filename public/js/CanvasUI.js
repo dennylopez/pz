@@ -1,4 +1,4 @@
-import { Plant } from "./Plant.js?v=3";
+import { Plant } from "./Plant.js?v=4";
 
 const WORLD_NAMES = ["Día", "Noche", "Piscina", "Niebla", "Tejado"];
 const DIFFICULTIES = ["Fácil", "Medio", "Difícil", "Profesional"];
@@ -71,6 +71,7 @@ export class CanvasUI {
     draw(context) {
         this.areas = [];
         if (this.game.state === "menu") this.drawMainMenu(context);
+        else if (this.game.state === "gallery") this.drawGallery(context);
         else if (this.game.state === "map") this.drawMap(context);
         else if (this.game.state === "seeds") this.drawSeeds(context);
         else if (this.game.state === "options") this.drawOptions(context);
@@ -137,10 +138,11 @@ export class CanvasUI {
             ["Jardín Zen", "open:garden"],
             ["Árbol Sabio", "open:tree"],
             ["Tienda", "open:shop"],
+            ["Galería de sprites", "open:gallery"],
             ["Opciones", "options"],
         ];
         actions.forEach(([label, action], index) => {
-            this.button(context, label, 290, 190 + index * 48, 220, 40, action);
+            this.button(context, label, 290, 175 + index * 42, 220, 36, action);
         });
         const player = this.game.player?.player;
         context.fillStyle = "#6b5638";
@@ -208,8 +210,11 @@ export class CanvasUI {
             const definition = Plant.TYPES[key];
             const selected = this.game.seedSelection.includes(key);
             this.button(context, "", x, y, 120, 68, `seed-choice:${key}`, selected);
+            const sheet = this.game.assets?.spriteSheet;
+            const sheetKey = Plant.SPRITE_SHEETS[key];
+            const drawn = sheetKey && sheet?.draw(context, sheetKey, 0, x + 27, y + 53, 40);
             const sprite = this.game.assets?.get(definition.asset);
-            if (sprite?.width > 0) context.drawImage(sprite, x + 7, y + 13, 40, 40);
+            if (!drawn && sprite?.width > 0) context.drawImage(sprite, x + 7, y + 13, 40, 40);
             context.fillStyle = "#493b27";
             context.textAlign = "left";
             context.font = "bold 12px system-ui";
@@ -227,6 +232,51 @@ export class CanvasUI {
         context.font = "12px system-ui";
         context.fillText(`${this.game.seedSelection.length}/8 espacios`, 400, 357);
         this.button(context, "¡A jugar!", 495, 385, 175, 42, "start-level", true, this.game.seedSelection.length === 0);
+    }
+
+    drawGallery(context) {
+        this.drawScreenPanel(context, "Galería de tiras animadas", "Cada muestra reproduce sus cuatro cuadros.");
+        const manifest = this.game.assets?.spriteSheet?.manifest ?? {};
+        const frames = this.game.assets?.spriteSheet;
+        const names = {
+            cabbage_pult: "Coltapulta",
+            cherry_bomb: "Cereza explosiva",
+            chomper: "Carnívora",
+            corn_pult: "Maíz-pulta",
+            flower_pot: "Maceta",
+            jalapeno: "Jalapeño",
+            lily_pad: "Nenúfar",
+            melon_pult: "Melonpulta",
+            peashooter: "Lanzaguisantes",
+            potato_mine: "Papapum",
+            wallnut: "Nuez",
+            zombie_bucket_walk: "Zombi con cubo",
+            zombie_cone_walk: "Zombi con cono",
+            zombie_eat: "Zombi comiendo",
+            zombie_walk: "Zombi caminando",
+        };
+        Object.entries(manifest).forEach(([key, definition], index) => {
+            const column = index % 5;
+            const row = Math.floor(index / 5);
+            const x = 68 + column * 133;
+            const y = 102 + row * 104;
+            context.fillStyle = "#fff4d8";
+            context.fillRect(x, y, 126, 96);
+            context.strokeStyle = "#9c7951";
+            context.strokeRect(x, y, 126, 96);
+            const frameIndex = Math.floor(performance.now() / 180) % definition.frames;
+            const drawn = frames?.draw(context, key, frameIndex, x + 63, y + 67, 55);
+            if (!drawn) {
+                context.fillStyle = "#65543a";
+                context.font = "12px system-ui";
+                context.textAlign = "center";
+                context.fillText("Sprite no disponible", x + 63, y + 46);
+            }
+            context.fillStyle = "#493b27";
+            context.font = "bold 11px system-ui";
+            context.textAlign = "center";
+            context.fillText(names[key] ?? key.replace(/_/g, " "), x + 63, y + 84, 118);
+        });
     }
 
     drawOptions(context) {
@@ -505,9 +555,11 @@ export class CanvasUI {
             const selected = game.selectedPlant === key;
             context.fillStyle = selected ? "#e1bc64" : "#eee3c5";
             context.fillRect(x, 15, 60, 64);
+            const sheetKey = Plant.SPRITE_SHEETS[key];
+            const drawn = sheetKey && game.assets?.spriteSheet?.draw(context, sheetKey, 0, x + 30, 47, 30);
             const sprite = game.assets?.get(definition.asset);
-            if (sprite?.width > 0) context.drawImage(sprite, x + 15, 17, 30, 30);
-            else {
+            if (!drawn && sprite?.width > 0) context.drawImage(sprite, x + 15, 17, 30, 30);
+            else if (!drawn) {
                 context.fillStyle = "#62844a";
                 context.font = "25px system-ui";
                 context.fillText(definition.icon, x + 30, 33);

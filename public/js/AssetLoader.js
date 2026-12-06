@@ -1,3 +1,5 @@
+import { SpriteSheet } from "./SpriteSheet.js";
+
 const REQUIRED_PLANT_ASSETS = [
     "sunflower.png",
     "peashooter.png",
@@ -62,14 +64,25 @@ const PRE_SCALE_SIZES = {
 };
 
 export class AssetLoader {
-    constructor() {
+    constructor(onProgress = () => {}) {
         this.images = new Map();
         this.sources = new Map();
         this.silhouettes = new Map();
+        this.spriteSheet = new SpriteSheet();
+        this.onProgress = onProgress;
     }
 
     async load() {
-        await Promise.all(REQUIRED_PLANT_ASSETS.map((filename) => this.loadImage(filename)));
+        const total = REQUIRED_PLANT_ASSETS.length + 1;
+        let completed = 0;
+        const reportProgress = () => {
+            completed += 1;
+            this.onProgress(completed, total);
+        };
+        await Promise.all([
+            ...REQUIRED_PLANT_ASSETS.map((filename) => this.loadImage(filename).then(reportProgress)),
+            this.spriteSheet.load().then(reportProgress),
+        ]);
         return this;
     }
 

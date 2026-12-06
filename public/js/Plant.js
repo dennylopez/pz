@@ -1,6 +1,19 @@
 import { BALANCE } from "./balance.js?v=2";
 
 export class Plant {
+    static SPRITE_SHEETS = Object.freeze({
+        peashooter: "peashooter",
+        cabbagepult: "cabbage_pult",
+        cornpult: "corn_pult",
+        melonpult: "melon_pult",
+        wallnut: "wallnut",
+        potato: "potato_mine",
+        chomper: "chomper",
+        cherrybomb: "cherry_bomb",
+        lilypad: "lily_pad",
+        flowerpot: "flower_pot",
+    });
+
     static TYPES = {
         sunflower: { name: "Girasol", icon: "🌻", asset: "sunflower.png", ...BALANCE.plants.sunflower, color: "#f5c84c" },
         sunshroom: { name: "Seta Solar", icon: "🍄", asset: "sun_shroom.png", ...BALANCE.plants.sunshroom, color: "#a784bd" },
@@ -47,6 +60,8 @@ export class Plant {
         this.animationTime = 0;
         this.alertIntensity = 0;
         this.chargeProgress = 0;
+        this.nextBlinkAt = 3 + Math.random() * 2;
+        this.blinkUntil = 0;
     }
 
     setState(state) {
@@ -62,6 +77,10 @@ export class Plant {
         this.biteShake = Math.max(0, this.biteShake - dt);
         this.animationTime += dt;
         this.stateTime += dt;
+        if (this.animationTime >= this.nextBlinkAt) {
+            this.blinkUntil = this.animationTime + 0.18;
+            this.nextBlinkAt = this.animationTime + 3 + Math.random() * 2;
+        }
 
         const zombies = game?.zombies ?? [];
         const zombieInLane = zombies.some((zombie) =>
@@ -93,7 +112,10 @@ export class Plant {
             if (zombieInLane) this.cooldown += dt;
 
             if (this.state === "ATTACK_RELEASE") {
-                if (this.stateTime >= releaseDuration) this.setState("ATTACK_RECOIL");
+                if (this.stateTime >= releaseDuration) {
+                    this.setState("ATTACK_RECOIL");
+                    if (["cabbagepult", "cornpult", "melonpult"].includes(this.type)) this.fireShot(game);
+                }
             } else if (this.state === "ATTACK_RECOIL") {
                 if (this.stateTime >= recoilDuration) {
                     if (!zombieInLane) this.cooldown = 0;
@@ -107,7 +129,7 @@ export class Plant {
                 this.cooldown = 0;
                 this.chargeProgress = 1;
                 this.setState("ATTACK_RELEASE");
-                this.fireShot(game);
+                if (!["cabbagepult", "cornpult", "melonpult"].includes(this.type)) this.fireShot(game);
             } else if (this.cooldown >= attackInterval - chargeDuration) {
                 this.chargeProgress = (this.cooldown - (attackInterval - chargeDuration)) / chargeDuration;
                 this.setState("ATTACK_CHARGING");
@@ -186,28 +208,28 @@ export class Plant {
             rotation = Math.sin(time / 700) * (Math.PI / 180);
         } else {
             const breathing = Math.sin(time / 260 + this.column);
-            scaleY = 1 + breathing * 0.025;
-            scaleX = 1 - breathing * 0.015;
-            rotation = Math.sin(time / 420 + this.row) * (Math.PI / 180);
+            scaleY = 1 + breathing * 0.012;
+            scaleX = 1 - breathing * 0.007;
+            rotation = Math.sin(time / 420 + this.row) * (Math.PI / 180) * 0.5;
             const alertMotion = this.alertIntensity;
-            rotation += alertMotion * ((4 * Math.PI / 180) + Math.sin(time / 42) * 0.012);
-            scaleX += alertMotion * 0.015;
-            scaleY -= alertMotion * 0.01;
+            rotation += alertMotion * ((2 * Math.PI / 180) + Math.sin(time / 120) * 0.004);
+            scaleX += alertMotion * 0.008;
+            scaleY -= alertMotion * 0.005;
             if (this.state === "ATTACK_CHARGING") {
                 const charge = Math.max(0, Math.min(1, this.chargeProgress));
-                scaleX = 1 + 0.12 * charge;
-                scaleY = 1 - 0.09 * charge;
-                rotation = -0.04 * charge;
+                scaleX = 1 + 0.06 * charge;
+                scaleY = 1 - 0.045 * charge;
+                rotation = -0.02 * charge;
             } else if (this.state === "ATTACK_RELEASE") {
                 const release = Math.max(0, Math.min(1, this.stateTime / 0.07));
-                scaleX = 1.22 - 0.14 * release;
-                scaleY = 0.84 + 0.13 * release;
-                rotation = 0.12 * (1 - release);
+                scaleX = 1.11 - 0.07 * release;
+                scaleY = 0.92 + 0.065 * release;
+                rotation = 0.06 * (1 - release);
             } else if (this.state === "ATTACK_RECOIL") {
                 const rebound = Math.cos(this.stateTime * 42) * Math.exp(-this.stateTime * 11);
-                scaleX = 1 + 0.1 * rebound;
-                scaleY = 1 - 0.08 * rebound;
-                rotation = 0.05 * rebound;
+                scaleX = 1 + 0.05 * rebound;
+                scaleY = 1 - 0.04 * rebound;
+                rotation = 0.025 * rebound;
             }
         }
         if (this.placementTime > 0) {
@@ -229,19 +251,51 @@ export class Plant {
         const sprite = poseSprite ?? normalSprite;
         const renderHeight = this.grid.cellHeight * 0.95;
         const renderWidth = renderHeight;
+        const sheetKey = Plant.SPRITE_SHEETS[this.type];
+        const spriteSheet = this.assets?.spriteSheet;
+        let frameIndex = 0;
+        if (this.type === "peashooter") {
+            frameIndex = this.state === "ATTACK_CHARGING" ? 2
+                : this.state === "ATTACK_RELEASE" || this.state === "ATTACK_RECOIL" ? 3
+                    : this.state === "ALERT" ? 1 : 0;
+        } else if (["cabbagepult", "cornpult", "melonpult"].includes(this.type)) {
+            frameIndex = this.state === "ATTACK_CHARGING" ? 1
+                : this.state === "ATTACK_RELEASE" ? 2
+                    : this.state === "ATTACK_RECOIL" ? 3 : 0;
+        } else if (this.type === "wallnut") {
+            const healthRatio = this.health / this.maxHealth;
+            frameIndex = healthRatio > 0.66 ? (this.animationTime < this.blinkUntil ? 1 : 0)
+                : healthRatio >= 0.33 ? 2 : 3;
+        } else if (this.type === "potato") {
+            frameIndex = this.armed ? 3 : Math.min(2, Math.floor(this.age / this.definition.armTime * 3));
+        } else if (this.type === "chomper") {
+            frameIndex = this.state === "DIGESTING" ? 2 + Math.floor(this.animationTime * 3) % 2
+                : this.state === "ALERT" ? 1 : 0;
+        } else if (this.type === "cherrybomb") {
+            frameIndex = Math.min(3, Math.floor(this.age / this.definition.fuseTime * 4));
+        } else if (this.type === "lilypad" || this.type === "flowerpot") {
+            const loop = [0, 1, 2, 1];
+            frameIndex = this.animationTime < this.blinkUntil ? 3 : loop[Math.floor(this.animationTime / 0.4) % loop.length];
+        }
 
-        if (sprite?.width > 0 && sprite?.height > 0) {
-            context.globalAlpha = (this.type === "potato" && !this.armed) ? 0.65 : 1.0;
+        context.globalAlpha = (this.type === "potato" && !this.armed) ? 0.65 : 1.0;
+        const drawn = sheetKey && spriteSheet?.draw(
+            context,
+            sheetKey,
+            frameIndex,
+            0,
+            0,
+            cellWidth * 1.1,
+        );
+        if (!drawn && sprite?.width > 0 && sprite?.height > 0) {
             context.drawImage(sprite, -renderWidth / 2, -renderHeight, renderWidth, renderHeight);
-            context.globalAlpha = 1.0;
-        } else {
+        } else if (!drawn) {
             context.font = "38px system-ui, sans-serif";
             context.textAlign = "center";
             context.textBaseline = "middle";
-            context.globalAlpha = (this.type === "potato" && !this.armed) ? 0.62 : 1.0;
             context.fillText(this.definition.icon, 0, -renderHeight / 2);
-            context.globalAlpha = 1.0;
         }
+        context.globalAlpha = 1.0;
 
         if (this.state === "ATTACK_CHARGING" && this.type === "peashooter") {
             const cheekSize = 4 + this.chargeProgress * 3;

@@ -1,6 +1,6 @@
-import { Game } from "./Game.js?v=7";
+import { Game } from "./Game.js?v=8";
 import { SoundManager } from "./SoundManager.js?v=2";
-import { AssetLoader } from "./AssetLoader.js?v=2";
+import { AssetLoader } from "./AssetLoader.js?v=3";
 
 const API_BASE = window.location.pathname.replace(/\/index\.php$/, "").replace(/\/$/, "");
 const apiUrl = (endpoint) => `${API_BASE || "."}/${endpoint.replace(/^\/+/, "")}`;
@@ -193,7 +193,23 @@ function buyItem(item) {
     );
 }
 
-const assets = await new AssetLoader().load();
+function drawLoadingScreen(loaded, total) {
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    context.fillStyle = "#13231a";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = "#f6edcf";
+    context.textAlign = "center";
+    context.font = "bold 28px Georgia, serif";
+    context.fillText("Preparando el jardín…", canvas.width / 2, canvas.height / 2 - 18);
+    context.fillStyle = "#49643d";
+    context.fillRect(canvas.width / 2 - 150, canvas.height / 2 + 12, 300, 12);
+    context.fillStyle = "#a9c876";
+    context.fillRect(canvas.width / 2 - 150, canvas.height / 2 + 12, 300 * loaded / total, 12);
+}
+
+drawLoadingScreen(0, 1);
+const assets = await new AssetLoader(drawLoadingScreen).load();
 game = new Game(canvas, {
     assets,
     sound,
